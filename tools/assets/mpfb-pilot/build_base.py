@@ -314,6 +314,54 @@ def neck_girth(sex, body, rig):
     print("NECK girth push", sex, k, "verts", n, flush=True)
 
 
+def soften_jaw_normals(body, rig):
+    """The concave corner under the jaw (its underside meeting the throat): the shading normals averaged over a few rings
+    there, so the jaw's shadow fades into the neck instead of ending in a crisp dark line from the ear to the chin."""
+    import numpy as _np
+    me = body.data
+    n = len(me.vertices)
+    Mw = body.matrix_world
+    head = (rig.matrix_world @ rig.data.bones["head"].head_local)
+    co = _np.array([tuple(Mw @ v.co) for v in me.vertices])
+    gi = body.vertex_groups["head"].index if "head" in body.vertex_groups else -1
+    ni = body.vertex_groups["neck_01"].index if "neck_01" in body.vertex_groups else -1
+    wh = _np.zeros(n)
+    wn = _np.zeros(n)
+    for v in me.vertices:
+        for g in v.groups:
+            if g.group == gi:
+                wh[v.index] = g.weight
+            elif g.group == ni:
+                wn[v.index] = g.weight
+    # the head / neck skinning seam in front of the ears, below the head joint (the jaw underside and the throat)
+    band = _np.clip(4 * _np.minimum(wh, wn + 0.15), 0, 1) * (co[:, 1] < head[1] + 0.01) * (co[:, 2] < head[2] + 0.02)
+    me.calc_normals_split() if hasattr(me, "calc_normals_split") else None
+    ln = _np.empty(len(me.loops) * 3)
+    me.loops.foreach_get("normal", ln)
+    ln = ln.reshape(-1, 3)
+    lv = _np.empty(len(me.loops), _np.int64)
+    me.loops.foreach_get("vertex_index", lv)
+    vn = _np.zeros((n, 3))
+    _np.add.at(vn, lv, ln)
+    vn /= _np.linalg.norm(vn, axis=1, keepdims=True) + 1e-9
+    e = _np.empty(len(me.edges) * 2, _np.int64)
+    me.edges.foreach_get("vertices", e)
+    e = e.reshape(-1, 2)
+    deg = _np.maximum(_np.bincount(e.ravel(), minlength=n), 1)
+    sm = vn.copy()
+    for _ in range(4):
+        acc = _np.zeros_like(sm)
+        _np.add.at(acc, e[:, 0], sm[e[:, 1]])
+        _np.add.at(acc, e[:, 1], sm[e[:, 0]])
+        sm = 0.5 * sm + 0.5 * acc / deg[:, None]
+        sm /= _np.linalg.norm(sm, axis=1, keepdims=True) + 1e-9
+    k = band[lv][:, None]
+    out = ln * (1 - k) + sm[lv] * k
+    out /= _np.linalg.norm(out, axis=1, keepdims=True) + 1e-9
+    me.normals_split_custom_set([tuple(x) for x in out])
+    print("JAW normals softened", int((band > 0.5).sum()), "verts", flush=True)
+
+
 def build(sex):
     posture_for(sex)
     face = FACES[0]
@@ -429,6 +477,7 @@ def build(sex):
         with bpy.context.temp_override(object=body, active_object=body):
             bpy.ops.object.modifier_move_to_index(modifier="normals", index=0)
         apply_mod(body, "normals")
+    soften_jaw_normals(body, rig)
     skin_path = AssetService.find_asset_absolute_path(cfg["skin"] + ".mhmat", "skins")
     bpy.context.scene["ashfall_skin_photo"] = mhmat_texture(skin_path)
     # An older skin of the same sex (same UV layout): its creases, for the folds at the joints (skin_bake.py).

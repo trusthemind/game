@@ -1222,6 +1222,8 @@ function aiSkin(sex: 'm' | 'f'): { n: { value: THREE.Texture }; c: { value: THRE
   return u;
 }
 
+const SKIN_DBG = typeof location !== 'undefined' ? (new URLSearchParams(location.search).get('skindbg') ?? '').split(',') : [];
+
 /**
  * PBR skin: the photographic texture re-tinted to the actor's skin tone, all over (a body with nothing on is
  * bare). Parts under worn garments are cut away along the smooth hem lines (markCuts).
@@ -1238,6 +1240,18 @@ function humanBodyMaterial(
   if (m) return m;
   m = src.clone();
   m.userData.src = src;
+  // `?skindbg=noao,nonormal,noalb,nodetail,noidtex,nounder,plain[,map]` (dev): the skin without its baked occlusion /
+  // normal map / albedo / micro detail / identity face texture / hair underlay, or a plain material: to find where a
+  // shade comes from.
+  if (SKIN_DBG.includes('noao')) m.aoMap = null;
+  if (SKIN_DBG.includes('nonormal')) m.normalMap = null;
+  if (SKIN_DBG.includes('noalb')) m.map = null;
+  if (SKIN_DBG.includes('plain')) {
+    // (dev: the bare geometry in the game's light -- one flat skin colour, no maps, no patches)
+    const p = new THREE.MeshStandardMaterial({ color: a.skin, roughness: 0.6, map: SKIN_DBG.includes('map') ? src.map : null });
+    humanMatCache.set(key, p);
+    return p;
+  }
   // The old bodies come without a roughness map (build.mjs drops it): a flat matte value. The MPFB ones keep
   // their ORM map (roughness 1 scales it as baked) and the sheen of their physical material.
   if (!src.roughnessMap) m.roughness = 0.75;
@@ -1265,7 +1279,7 @@ function humanBodyMaterial(
   const under = hairUnderlay(`${src.uuid}|${a.hair}`);
   const hairCol = new THREE.Color(a.zombie ? 0x3a3530 : a.hairColor);
   // The face identity's skin character (faceIdentity.ts): its own detail and roughness over the face.
-  const idU = faceSkinUniforms(src, a.sex, a.faceId);
+  const idU = SKIN_DBG.includes('noidtex') ? null : faceSkinUniforms(src, a.sex, a.faceId);
   // The AI athletic build's skin (MPFB bodies only: the old ones have no normal map and other UVs).
   const aiW = src.normalMap ? Math.max(0, Math.min(1, a.shape?.ai ?? 0)) : 0;
   const aiU = aiW > 0 ? aiSkin(a.sex) : null;
@@ -1353,12 +1367,12 @@ function humanBodyMaterial(
           diffuseColor.rgb = min(diffuseColor.rgb * uSkinTint${aiU ? ' * mix(vec3(1.0), texture2D(uAiC, vMapUv).rgb * 2.0, uAiW)' : ''}, vec3(1.0));
           ${SCULPT ? `#ifdef USE_MAP\n${SCULPT_SKIN_GLSL}\n#endif` : ''}
           ${idU ? `if (int(vRegion + 0.5) == 0) {${SCULPT ? FACE_ID_GLSL.replace('texture2D(uIdFace, (cr + tq) / uIdGrid)', 'texture2D(uIdFace, (cr + tq) / uIdGrid, 2.0)').replace('idRatio += s.rgb * 2.0 * w;', 'idRatio += mix(vec3(0.5), s.rgb, 0.6) * 2.0 * w;') : FACE_ID_GLSL}}` : ''}
-          if (int(vRegion + 0.5) == 0 || int(vRegion + 0.5) == 8) {${UNDERLAY_GLSL}
+          if (int(vRegion + 0.5) == 0 || int(vRegion + 0.5) == 8) {${SKIN_DBG.includes('nounder') ? '' : UNDERLAY_GLSL}
           }`,
         )
         .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = clamp(roughnessFactor + idRough, 0.12, 1.0);')
         .replace(
-          SKIN_DETAIL ? '#include <roughnessmap_fragment>' : '#skin-detail-off',
+          SKIN_DETAIL && !SKIN_DBG.includes('nodetail') ? '#include <roughnessmap_fragment>' : '#skin-detail-off',
           `#include <roughnessmap_fragment>
           #ifdef USE_MAP
           {
@@ -1385,7 +1399,7 @@ function humanBodyMaterial(
           #endif`,
         )
         .replace(
-          SKIN_DETAIL ? '#include <normal_fragment_maps>' : '#skin-detail-off',
+          SKIN_DETAIL && !SKIN_DBG.includes('nodetail') ? '#include <normal_fragment_maps>' : '#skin-detail-off',
           `#include <normal_fragment_maps>
           #ifdef USE_MAP
           if (skDet.w > 0.001) {

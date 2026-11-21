@@ -326,6 +326,11 @@ def _composite(sex, body, rig, others, out_dir, A):
     ax = np.abs(x)
     ny = N[..., 1]
     inhead = smooth(chin_z - 0.03, chin_z + 0.0, z)
+    # The jaw's underside (facing down, round the chin's height) is part of the head mask, but its baked AO is the
+    # neck's shadow on it: with the head's AO weights (into the albedo x2, occlusion floor 0.25 vs the body's 0.6) it
+    # baked a dark band under the jaw -- a dark line from the ear to the chin in game. It takes the body's.
+    under_jaw = smooth(-0.15, -0.55, N[..., 2]) * smooth(chin_z + 0.05, chin_z + 0.01, z) * inhead
+    ao_head = inhead * (1 - under_jaw)
     front = smooth(-0.1, -0.5, ny) * (y < ear_y + 0.0)
 
     def sph(c, r, sym=True):
@@ -395,8 +400,10 @@ def _composite(sex, body, rig, others, out_dir, A):
     folds = np.clip(np.maximum.reduce([np.asarray(fing + 0 * z), elbows * 0.9, knees * 0.9, wrist * 0.7, neck_f * 0.6, crow * 0.5, knuck if np.ndim(knuck) else 0 * z]), 0, 1) * valid
     stubble = 0
     if sex == "m":
-        jaw = smooth(nose[2] - 0.004, nose[2] - 0.016, z) * smooth(chin_z - 0.035, chin_z - 0.005, z) * inhead
-        jaw *= smooth(ear_y + 0.005, ear_y - 0.025, y)                 # forward of the ear
+        # (Soft edges: at 12 mm the beard shadow's top drew a hard dark line across the cheeks at the nose's base --
+        # the smudges beside the nose; the real one fades over the cheek, higher towards the ear.)
+        jaw = smooth(nose[2] + 0.004, nose[2] - 0.03, z - 0.25 * np.maximum(ax - 0.03, 0)) * smooth(chin_z - 0.07, chin_z - 0.005, z) * smooth(chin_z - 0.07, chin_z - 0.02, z)
+        jaw *= smooth(ear_y + 0.01, ear_y - 0.04, y)                 # forward of the ear
         jaw *= 1 - np.clip(lips_m * 1.4, 0, 1)
         neckb = smooth(chin_z - 0.035, chin_z - 0.06, z) * smooth(head[2] - 0.05, head[2] - 0.01, z) * smooth(-0.2, -0.6, ny)
         upper = smooth(nose[2] - 0.006, nose[2] - 0.014, z) * smooth(mouth[2] + 0.006, mouth[2] + 0.01, z) * (ax < 0.03) * front
@@ -408,7 +415,14 @@ def _composite(sex, body, rig, others, out_dir, A):
     if ph.shape[0] != H:
         raise RuntimeError("skin photo must be %d" % H)
     ph = s2l(ph)
-    lo = blur(ph, 28)
+    # The photo's broad tone, blurred over the islands' own texels only (normalised): a plain blur mixed in what lies
+    # outside an island, so its ratio drew a dark / bright band along every UV seam -- along the jaw's underside
+    # (where the head's island ends) a dark line from ear to chin in game.
+    vm = valid.astype(np.float32)[..., None]
+    def nblur(a, r):
+        b = blur(a * vm, r) / np.maximum(blur(vm, r), 1e-3)
+        return np.where(vm > 0, b, blur(a, r))  # (outside the islands the plain blur: no zeros / NaN to spread)
+    lo = nblur(ph, 28)
     det = np.clip(ph / (lo + 1e-4), 0.55, 1.6)
     # Painted scalp stubble out, keep only mild pore detail there.
     # ... and the painted pubic hair (a dark smudge under the underwear toggle).
@@ -418,7 +432,7 @@ def _composite(sex, body, rig, others, out_dir, A):
     det = det ** (1 - np.clip(0.85 * scalp + pubic + 0.65 * socket, 0, 1)[..., None])
     # (Body: a little flatter -- the photo's own broad shading / blotches read as dirt on the chest and shoulders --
     # but its fine grain kept: flattened all over, the skin read as soap.)
-    det_lo = blur(det, 6)
+    det_lo = nblur(det, 6)
     det = (det / det_lo) ** 0.95 * det_lo ** (0.5 + 0.35 * inhead)[..., None]
     # Fine wrinkles at the joints (knuckles, the backs of the fingers, elbows, knees, the neck's rings, round the
     # eyes): the CC0 older-skin photo's own creases (same UV layout), high-passed, where skin folds.
@@ -482,7 +496,7 @@ def _composite(sex, body, rig, others, out_dir, A):
         # Stubble shadow: a cool grey-blue cast over the jaw / lip / throat, with dark hair-tip dots in it.
         speck = vnoise(Pv + 9.1, 1500.0).reshape(H, W)
         dots = smooth(0.5, 0.78, vnoise(Pv + 3.3, 2600.0).reshape(H, W))
-        tint(stubble, [0.86, 0.87, 0.9], 0.8)
+        tint(stubble, [0.86, 0.87, 0.9], 0.6)
         tint(stubble * (0.35 * speck + 0.65 * dots), [0.72, 0.73, 0.77], 0.7)
         # Body hair (ASHFALL_BODY_HAIR, 0 = off): faint, sparse dark hairs over the sternum / round the nipples,
         # thinning out over the pecs, and a thin trail navel -> pubis. Baked in (no runtime toggle).
@@ -514,7 +528,7 @@ def _composite(sex, body, rig, others, out_dir, A):
     cav = blur(cav, 2)
     cavd = np.clip(1 + 0.05 * np.minimum(cav, 0.6), 0.8, 1.03)
     # (Less AO round the eyes: the ORM occlusion darkens the sockets again in game.)
-    aok = (0.12 + 0.1 * inhead) * (1 - 0.55 * socket)  # (body less: the AO under the pecs read as a black band)
+    aok = (0.12 + 0.1 * ao_head) * (1 - 0.55 * socket)  # (body less: the AO under the pecs read as a black band)
     alb *= (cavd * (1 - aok + aok * ao ** 1.3))[..., None]
     # Muscle separation / form shading from the baked normal map's curvature (valleys darker, crests a hair lighter),
     # the painted-in definition stylised-realistic bodies carry.
@@ -570,7 +584,7 @@ def _composite(sex, body, rig, others, out_dir, A):
     rough += 0.04 * scalp
     # Occlusion floor: 0.25 on the head (sockets, ears), 0.6 on the body -- at 0.25 the crease under his pecs and
     # under her breasts went black in game light (not self-shadowing: it stayed with shadows off).
-    lo_occ = 0.25 + 0.35 * (1 - inhead)
+    lo_occ = 0.25 + 0.35 * (1 - ao_head)
     occ = np.clip(lo_occ + (1 - lo_occ) * ao, 0, 1)
     occ = occ + (1 - occ) * 0.5 * socket
     orm = np.stack([occ, np.clip(rough, 0.2, 0.8), np.zeros_like(occ)], -1)

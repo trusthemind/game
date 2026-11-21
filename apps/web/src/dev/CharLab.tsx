@@ -272,6 +272,8 @@ function CharLabScene() {
           ...base, sex, hair: (q.get('hair') ?? (sex === 'f' ? 'ponytail' : 'messy')) as never, hat: null, clothed: true, shape,
           ...(fid !== null ? { faceId: fid ? [{ id: fid, w: 1 }] : undefined } : {}),
           ...(q.get('beard') ? { beard: q.get('beard')! } : {}),
+          // `&skin=0xf0c8a0` another skin tone
+          ...(q.get('skin') ? { skin: Number(q.get('skin')) } : {}),
         };
         // `&speed=1.4` walking, `&crouch=1` crouched.
         cast.push({ look, eq: [...wear, ...kit, ...(gun ? [`${gun}:primary`] : [])], active: gun ? 'primary' : 'melee', speed: +(q.get('speed') ?? 0), crouch: q.get('crouch') === '1' });

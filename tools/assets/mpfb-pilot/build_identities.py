@@ -221,7 +221,13 @@ def skin_tile(sex, ident, base_photo, rect, P, N, M, lm):
         return np.clip(blur(smooth(0.72, 0.5, lum / med), 3) * 1.6, 0, 1)
     hair_m = np.maximum(hairish(pi, li), hairish(pb, lb))
     k = np.clip(0.85 * scalp + 0.6 * socket + 0.8 * lips + hair_m, 0, 1)[..., None]
-    lr = lr * (1 - k) * feather[..., None]
+    # ... and down the jaw's underside towards the neck: the identity's tone is the face region's only (the region ends
+    # at the jaw's edge, a hard step in the shader), so it fades to the base skin there -- else a dark / light line
+    # along the jaw from the ear to the chin (strong on dark tones).
+    under = smooth(-0.1, -0.5, N[..., 2]) * M
+    lowz = smooth(lm["mouth_dz"] - 0.035, lm["mouth_dz"] - 0.065, z)
+    jawfade = 1 - np.clip(np.maximum(under, lowz), 0, 1)
+    lr = lr * (1 - k) * (feather * jawfade)[..., None]
     L = lr.mean(-1, keepdims=True)
     lr = L + (lr - L) * 0.35
     ratio = np.exp(np.clip(lr, -0.3, 0.1))
