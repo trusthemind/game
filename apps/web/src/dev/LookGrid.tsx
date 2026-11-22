@@ -77,9 +77,13 @@ export function LookGrid() {
   useEffect(() => {
     const q = new URLSearchParams(location.hash.split('?')[1] ?? '');
     const sex: Sex = q.get('sex') === 'f' ? 'f' : 'm';
+    // `&still=1`: the bind pose (no Idle: its head bows), for side-by-sides with a sheet at eye level;
+    // `&only=ai_f3` just that identity.
+    const still = q.get('still') === '1';
+    const only = q.get('only');
     // `&ai=1`: the AI-sheet pilot identities, each with its designed look (identity.ts `suggest`).
     const rows: Row[] = q.get('ai')
-      ? IDENTITIES[sex].filter((d) => d.pilot && d.suggest).map((d) => ({ id: d.id, hair: d.suggest!.hair, beard: d.suggest!.beard, color: d.suggest!.hairColor, skin: Math.max(0, SKIN_TONES.indexOf(d.suggest!.skin ?? SKIN_TONES[1]!)), eyes: d.suggest!.eyes ?? 0x4a3020 }))
+      ? IDENTITIES[sex].filter((d) => d.pilot && d.suggest && (!only || d.id === only)).map((d) => ({ id: d.id, hair: d.suggest!.hair, beard: d.suggest!.beard, color: d.suggest!.hairColor, skin: Math.max(0, SKIN_TONES.indexOf(d.suggest!.skin ?? SKIN_TONES[1]!)), eyes: d.suggest!.eyes ?? 0x4a3020 }))
       : ROWS[sex].slice(0, Number(q.get('n') ?? 8));
     setRows(rows.map((r) => `${r.id} | ${r.hair}${r.beard ? ' | ' + r.beard : ''}`));
     let disposed = false;
@@ -126,8 +130,10 @@ export function LookGrid() {
         const view = new CharacterView(lib, a, u, false);
         scene.add(view.root);
         view.update(actor, 0.5, true, false);
+        const sk = (view as unknown as { skinned: THREE.SkinnedMesh }).skinned.skeleton;
+        if (still) sk.pose();
         view.root.updateMatrixWorld(true);
-        const head = (view as unknown as { skinned: THREE.SkinnedMesh }).skinned.skeleton.bones.find((b) => /^head$/i.test(b.name)) ?? null;
+        const head = sk.bones.find((b) => /^head$/i.test(b.name)) ?? null;
         views.push({ view, actor, head });
       }
       setTimeout(() => (w.__labReady = true), 2500);
@@ -155,8 +161,10 @@ export function LookGrid() {
           const yaw = THREE.MathUtils.degToRad(c.yaw);
           if (c.d) {
             cam.fov = 26;
-            cam.position.set(hp.x + Math.sin(yaw) * c.d, hp.y + 0.07, hp.z + Math.cos(yaw) * c.d);
-            cam.lookAt(hp.x, hp.y + 0.05, hp.z);
+            // (still: level with the eyes, as a character sheet is drawn)
+            const dd = c.d * (still ? 1.3 : 1);
+            cam.position.set(hp.x + Math.sin(yaw) * dd, hp.y + (still ? 0.075 : 0.07), hp.z + Math.cos(yaw) * dd);
+            cam.lookAt(hp.x, hp.y + (still ? 0.075 : 0.05), hp.z);
           } else {
             // The raid camera: high and back, ~10 m off; the character a few dozen pixels tall.
             cam.fov = 30;
@@ -171,7 +179,7 @@ export function LookGrid() {
     const tick = () => {
       raf = requestAnimationFrame(tick);
       if (document.hidden) return;
-      for (const v of views) v.view.update(v.actor, 0, true, false);
+      if (!still) for (const v of views) v.view.update(v.actor, 0, true, false);
       draw();
     };
     w.__lookGrid = {

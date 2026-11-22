@@ -30,6 +30,7 @@ import type { WorldUniforms } from '../render/patches';
 import { RandomLooks, StyleGrid } from './RandomLooks';
 import { Carousel } from './Carousel';
 import { LookCompare, LookGrid } from './LookGrid';
+import { HeroView } from './HeroView';
 import { loadAssetHair } from '../render/assetHair';
 
 /** Dev-only lineup of characters/outfits/weapons (open /#charlab). Used for visual checks and screenshots. */
@@ -48,6 +49,7 @@ export function CharLab() {
   if (view === 'carousel') return <Carousel />;
   if (view === 'lookcompare') return <LookCompare />;
   if (view === 'lookgrid') return <LookGrid />;
+  if (view === 'hero') return <HeroView />;
   return view === 'randoms' ? <RandomLooks /> : view === 'hair' || view === 'beards' || view === 'facegrid' || view === 'identities' || view === 'bustgrid' || view === 'skin' ? <StyleGrid /> : <CharLabScene />;
 }
 
@@ -274,6 +276,8 @@ function CharLabScene() {
           ...(q.get('beard') ? { beard: q.get('beard')! } : {}),
           // `&skin=0xf0c8a0` another skin tone
           ...(q.get('skin') ? { skin: Number(q.get('skin')) } : {}),
+          // `&hc=0xd9ccb0` hair colour
+          ...(q.get('hc') ? { hairColor: Number(q.get('hc')) } : {}),
         };
         // `&speed=1.4` walking, `&crouch=1` crouched.
         cast.push({ look, eq: [...wear, ...kit, ...(gun ? [`${gun}:primary`] : [])], active: gun ? 'primary' : 'melee', speed: +(q.get('speed') ?? 0), crouch: q.get('crouch') === '1' });

@@ -1,0 +1,88 @@
+{
+  "id": "ai_f3",
+  "kind": "face",
+  "sex": "f",
+  "source": {
+    "glb": "refs/ai/3d/f3b_tripo_h31.glb",
+    "baseSkin": "refs/ai/3d/tripo/base_skin_f.png"
+  },
+  "provenance": {
+    "provider": "Higgsfield (Starter plan)",
+    "model": "Tripo H3.1 detailed, PBR (job 48d846b4-34d3-4bcf-aeea-ea6289de3fd0)",
+    "date": "2026-11-21",
+    "tos": "Higgsfield ToS 4.4: outputs usable commercially (re-read before shipping)",
+    "licence": "Tripo output via Higgsfield; no real-person likeness",
+    "invented": true,
+    "source2d": "refs/ai/sheet_f3b_nb.png (Higgsfield Nano Banana Pro, 2026-11-21, invented person; text prompt only, refs/ai/PROMPTS.md) -> refs/ai/f3b_front.png"
+  },
+  "work": "ai/work/ai_f3",
+  "orientation": {
+    "yawDeg": -90,
+    "note": "turn about Z that brings the face to -Y; eye whites on +X (x46.1 over the next side) (confidence high)"
+  },
+  "scale": {
+    "rule": "landmarks-similarity",
+    "note": "eye openings + midline profile (nose tip, subnasale, stomion, pogonion, menton) -> similarity, then non-rigid ICP"
+  },
+  "tone": "f1c8a8",
+  "parts": {
+    "face": true,
+    "skin": true,
+    "irises": true,
+    "brows": "card",
+    "hair": {
+      "name": "ai_f3_sleek",
+      "zMin": -0.2,
+      "note": "the long sleek swept-back hair cut out of the Tripo head (ai3d_hair.py), down to the bust cut"
+    }
+  },
+  "keep": [
+    "scalp under the hair",
+    "neck",
+    "body below the neck",
+    "hands",
+    "feet",
+    "skeleton",
+    "uv",
+    "weights"
+  ],
+  "budgets": {
+    "faceRmsMm": 5,
+    "faceP95Mm": 10,
+    "glbKB": 950
+  },
+  "identity": {
+    "note": "add an entry id 'ai_f3' with an `ai` block to tools/assets/mpfb-pilot/identities.json (label, race, age, skin, eyes, brow) before fit: build_identities.py builds identities from it"
+  },
+  "labels": {
+    "hairChroma": 0.33,
+    "note": "platinum hair: chroma ~0.27-0.31 vs the skin ~0.39 (measured on the mesh colours)",
+    "longHair": true
+  },
+  "skinFit": {
+    "midShadeOut": 0.85,
+    "note": "round the eyes / brows the AI texture carries baked occlusion and black liner: on the fair skin the ratio went to 0.03-0.1 (dark brown smudges over the lids and brows); mid-shade out 0.85, ratio floor 0.4",
+    "ratioMin": 0.4
+  },
+  "eyeFit": {
+    "sx": 1.1,
+    "sz": 1.1,
+    "note": "our eye openings opened towards the AI almond eyes (wider, a little taller); the automatic size from the whites read the skin highlights too"
+  },
+  "makeup": {
+    "shadow": "e8876a",
+    "shadowK": 0.9,
+    "liner": "1c1716",
+    "wing": 0.01,
+    "lips": "d47f78",
+    "lipsK": 0.75,
+    "mole": {
+      "at": [
+        0.012,
+        0.022
+      ],
+      "col": "7a4a3a"
+    },
+    "note": "painted by our own lids (ai3d_fit.py): the AI texture projected off our lids; colours read off the sheet"
+  }
+}

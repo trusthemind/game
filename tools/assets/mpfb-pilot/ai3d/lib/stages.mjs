@@ -96,7 +96,8 @@ export function faceStages(ctx) {
   const yaw = num(S.orientation?.yawDeg, 0);
   const baseSkin = S.source.baseSkin ? abs(S.source.baseSkin) : null;
   const w = (n) => path.join(D.w, n);
-  const env = { AI3D_IDENT: S.id, AI3D_SEX: S.sex };
+  // labels.hairChroma: light hair (blond / platinum / grey) is labelled by its low chroma below this
+  const env = { AI3D_IDENT: S.id, AI3D_SEX: S.sex, ...(S.labels?.hairChroma !== undefined ? { AI3D_HAIR_CHROMA: String(S.labels.hairChroma) } : {}), ...(S.skinFit?.midShadeOut !== undefined ? { AI3D_MIDSHADE: String(S.skinFit.midShadeOut) } : {}), ...(S.skinFit?.ratioMin !== undefined ? { AI3D_RATIO_MIN: String(S.skinFit.ratioMin) } : {}), ...(S.parts?.brows === 'card' ? { AI3D_BROWS: 'card' } : {}), ...(S.eyeFit === 'auto' ? { AI3D_EYE_AUTO: '1' } : {}), ...(S.eyeFit?.sx ? { AI3D_EYE_SX: String(S.eyeFit.sx), AI3D_EYE_SZ: String(S.eyeFit.sz) } : {}), ...(S.makeup ? { AI3D_MAKEUP: JSON.stringify(S.makeup) } : {}), ...(S.labels?.longHair ? { AI3D_HAIR_LONG: '1' } : {}) };
   const idf = (g, ext = 'bin') => path.join(D.sd, `${g}_${S.id}.${ext}`);
   const stages = [
     {
@@ -127,8 +128,8 @@ export function faceStages(ctx) {
   if (hair) {
     const hp = (e) => path.join(D.hair, `${S.sex}_${hair.name}${e}`);
     stages.push({
-      name: 'hair', scripts: [py('ai3d_hair.py'), COMMON], inputs: [w('fit.npz')], params: { name: hair.name }, outputs: [hp('_pos.bin'), hp('_idx.bin'), hp('_uv.bin'), hp('.json')],
-      run: async (c) => { await blender(c, 'hair', py('ai3d_hair.py'), [D.w], { ...env, AI3D_HAIR_NAME: hair.name }); return `hair ${hair.name}`; },
+      name: 'hair', scripts: [py('ai3d_hair.py'), COMMON], inputs: [w('fit.npz')], params: { name: hair.name, zMin: hair.zMin ?? null }, outputs: [hp('_pos.bin'), hp('_idx.bin'), hp('_uv.bin'), hp('.json')],
+      run: async (c) => { await blender(c, 'hair', py('ai3d_hair.py'), [D.w], { ...env, AI3D_HAIR_NAME: hair.name, ...(hair.zMin !== undefined ? { AI3D_HAIR_ZMIN: String(hair.zMin) } : {}) }); return `hair ${hair.name}`; },
     });
   }
   stages.push({

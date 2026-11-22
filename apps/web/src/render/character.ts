@@ -1478,7 +1478,9 @@ function browMaterial(src: THREE.MeshStandardMaterial, color: number, u: WorldUn
   let m = humanMatCache.get(key);
   if (m) return m;
   m = src.clone();
-  m.color = new THREE.Color(color).multiplyScalar(0.8);
+  // (Light hair -- blond, platinum -- takes darker, ash brows: on her hair's colour they vanished into the skin.)
+  const hl = new THREE.Color(color).getHSL({ h: 0, s: 0, l: 0 }).l;
+  m.color = new THREE.Color(color).multiplyScalar(hl > 0.5 ? THREE.MathUtils.lerp(0.8, 0.42, Math.min(1, (hl - 0.5) / 0.35)) : 0.8);
   m.alphaTest = 0.35;
   m.transparent = false;
   // The source is a blended card (no depth write): drawn as opaque before the body, the skin then painted over it

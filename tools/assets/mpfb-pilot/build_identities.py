@@ -21,7 +21,10 @@ argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
 ID_SEXES = ["m", "f"] if (not argv or argv[0] in ("all", "nohair")) else [argv[0]]
 DO_HAIR = "nohair" not in argv
 OUTD = os.environ.get("AI3D_IDENT_DIR") or os.path.join(HERE, "ident")  # ai3d.mjs --out: a scratch dir
-TW, TH = 320, 640  # the face tile (the island is ~1:2, upright in the texture... rotated: see rect)
+# the face tile (the island is ~1:2, upright in the texture... rotated: see rect); ASHFALL_TILE_SCALE=1: the old 320 x 640
+# (2: make-up, liner and brows painted at twice the resolution)
+_TS = int(os.environ.get("ASHFALL_TILE_SCALE", "1"))  # (2: 640x1280 tiles, ~2.7x the atlas bytes)
+TW, TH = 320 * _TS, 640 * _TS
 NBODY = 13380  # hm08 skin vertices; the helpers (tongue, teeth, joints...) follow
 HAIR_SRC = os.path.expanduser("~/.cache/ashfall-src/mpfb/x-sys/hair")
 HAIRS = ["bob01", "bob02", "long01", "ponytail01", "braid01", "short01", "short02", "short03", "short04", "afro01"]
@@ -383,7 +386,9 @@ def build(sex):
             d.astype(np.float32).tofile(os.path.join(od, f"{k}_{ident['id']}.bin"))
             stats[k] = float(np.abs(d).max())
         ep = mhmat_texture(os.path.join(MPFB_USER, "eyes", "materials", ident["eyes"] + ".mhmat"))
-        if "ai" in ident:
+        # (an AI identity fitted from its 3D model only -- ai3d.mjs, no 2D sheet landmarks in refs/ai/ai_fit_result.json --
+        # starts as a plain identity here; ai3d_fit.py then writes its face, skin, eyes and brows over these files)
+        if "ai" in ident and ident["ai"].get("sheet") in AI_FIT:
             # painted from its sheet, on its own (fitted) head
             P2, N2, M2 = raster(bm2, rect, keep)
             tile = ai_skin_tile(sex, ident, base_photo, rect, P2, N2, M2, lm)

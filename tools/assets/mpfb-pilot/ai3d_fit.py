@@ -141,6 +141,12 @@ lum = VC.mean(1)
 chroma = (VC.max(1) - VC.min(1)) / VC.max(1)
 # eye openings: the sclera (bright, grey) in front, above the nose
 sc = (lum > 0.55) & (chroma < 0.25) & (VA0[:, 1] < VA0[:, 1].min() * 0.5)
+# ... only in a band above the nose tip (the most forward midline point): light hair at the hairline (platinum,
+# grey) is bright and grey too, and pulled the eyes up onto the forehead
+_Hb = VA0[:, 2].max() - VA0[:, 2].min()
+_mid = np.abs(VA0[:, 0]) < 0.02 * _Hb
+_tip = VA0[_mid][np.argmin(VA0[_mid, 1])]
+sc &= (VA0[:, 2] > _tip[2] + 0.01 * _Hb) & (VA0[:, 2] < _tip[2] + 0.14 * _Hb)
 zc = np.median(VA0[sc, 2])
 sc &= np.abs(VA0[:, 2] - zc) < 0.1 * (VA0[:, 2].max() - VA0[:, 2].min())
 eyes_ai = {}
@@ -149,6 +155,13 @@ for s_ in (-1, 1):
     lo, hi = np.percentile(P, 1, 0), np.percentile(P, 99, 0)
     eyes_ai[s_] = dict(c=np.array([(lo[0] + hi[0]) / 2, np.median(P[:, 1]), (lo[2] + hi[2]) / 2]), lo=lo, hi=hi)
 u_ai = abs(eyes_ai[1]["c"][0] - eyes_ai[-1]["c"][0])
+# the openings' extent from the whites round each centre only (stray light texels elsewhere -- highlights, light
+# hair -- stretched the box; the centres were fine)
+for s_ in (-1, 1):
+    c0 = eyes_ai[s_]["c"]
+    P = VA0[sc & (np.abs(VA0[:, 0] - c0[0]) < 0.32 * u_ai) & (np.abs(VA0[:, 2] - c0[2]) < 0.16 * u_ai)]
+    if len(P) > 30:
+        eyes_ai[s_]["lo"], eyes_ai[s_]["hi"] = np.percentile(P, 2, 0), np.percentile(P, 98, 0)
 log("AI eyes", {k: np.round(v["c"], 4).tolist() for k, v in eyes_ai.items()}, "unit", round(u_ai, 4))
 keep_ai = VA0[:, 2] > eyes_ai[1]["c"][2] - 2.2 * u_ai  # head + neck (no shoulders / top)
 bvh_a0 = bvh_of(VA0[keep_ai], np.searchsorted(np.flatnonzero(keep_ai), TA[keep_ai[TA].all(1)]))
@@ -188,7 +201,16 @@ browzone = (VA[:, 1] < -0.085) & (VA[:, 2] < ezl + 0.05) & (np.abs(VA[:, 0]) < 0
 grows = ((VA[:, 2] > ezl + 0.025) & ~browzone) | ((VA[:, 1] > eyl + 0.004) & (VA[:, 2] > ezl - 0.06))
 lab[(lum < 0.2) & grows] = 1
 lab[(lum < 0.3) & (VA[:, 2] > ezl + 0.07) & (VA[:, 1] > -0.09)] = 1
+# light hair (blond, platinum, grey): as bright as skin, but grey where skin is warm
+# (not the forehead's front: its shading lowers the chroma too)
+forehead = (VA[:, 1] < -0.07) & (VA[:, 2] < ezl + 0.065) & (np.abs(VA[:, 0]) < 0.065)
+lab[(chroma < float(os.environ.get("AI3D_HAIR_CHROMA", "0.17"))) & (lum > 0.25) & grows & ~forehead & (VA[:, 2] > ezl + 0.035)] = 1
 lab[(VA[:, 2] < mezu - 0.02) & (chroma < 0.3)] = 3
+# long hair (AI3D_HAIR_LONG): light hair falling behind the ears and down the back / beside the neck, to the bust's
+# cut (after the cloth rule: below the chin the grey fabric rule took it)
+if os.environ.get("AI3D_HAIR_LONG") == "1":
+    hl = (chroma < float(os.environ.get("AI3D_HAIR_CHROMA", "0.17"))) & (lum > 0.22) & ((VA[:, 1] > eyl - 0.006) | (np.abs(VA[:, 0]) > 0.072)) & (VA[:, 2] > mezu - 0.2)
+    lab[hl] = 1
 for s_, e in eyes_al.items():
     hx = (e["hi"][0] - e["lo"][0]) / 2 * 1.0
     hz = (e["hi"][2] - e["lo"][2]) / 2 * 1.0
@@ -266,6 +288,14 @@ def solve(W, B, lam, x0, iters=1500, tol=1e-9):
 # The AI's openings are rounder: measured on front close-ups at one scale (ai3d_check.py "eyes"), ours ~28.5 x 8.4 mm,
 # the AI's ~32 x 14 mm; opened by 1.05 x 1.3 (more tears the lids; the rest of the difference is the AI's bigger ball).
 EYE_SX, EYE_SZ = float(os.environ.get("AI3D_EYE_SX", 1.05)), float(os.environ.get("AI3D_EYE_SZ", 1.3))
+if os.environ.get("AI3D_EYE_AUTO") == "1":
+    # the opening's size from the AI's own sclera (its visible white: a little inside the lids' edge), against ours
+    # (~28.5 x 8.4 mm): the lids, and the make-up painted on them, then land where the AI has them
+    wa = np.mean([eyes_al[s_]["hi"][0] - eyes_al[s_]["lo"][0] for s_ in (-1, 1)])
+    ha = np.mean([eyes_al[s_]["hi"][2] - eyes_al[s_]["lo"][2] for s_ in (-1, 1)])
+    EYE_SX = float(np.clip(wa * 1.1 / 0.0286, 0.85, 1.35))
+    EYE_SZ = float(np.clip(ha * 1.15 / 0.0084, 0.8, 1.5))
+    log("eye opening (auto): AI sclera mm", round(wa * 1000, 1), "x", round(ha * 1000, 1), "-> warp", round(EYE_SX, 3), round(EYE_SZ, 3))
 def eye_warp(P):
     """The eye openings' warp at points P: displacement, weight (1 in the openings and lids, 0 by 2.6 widths out)."""
     out = np.zeros_like(P)
@@ -557,7 +587,8 @@ front = smooth(-0.1, -0.5, N[..., 1] / (np.linalg.norm(N, axis=-1) + 1e-9)) * M
 skin_t = got & (tl_ == 0)
 lc = np.log(np.maximum(col, 1e-4))
 L = lc.mean(-1)
-Lb, _ = _nblur(L[..., None], (skin_t & (front > 0.2)).astype(np.float32), 60)
+TSC = max(1, round(TW_ / 320))  # (blur radii in texels of the 320-wide tile: scaled with the tile)
+Lb, _ = _nblur(L[..., None], (skin_t & (front > 0.2)).astype(np.float32), 60 * TSC)
 Lb = Lb[..., 0]
 cheek = skin_t & (np.abs(x_) > 0.02) & (np.abs(x_) < 0.05) & (z_ < -0.015) & (z_ > -0.045) & (front > 0.3)
 Lref = np.median(L[cheek])
@@ -571,22 +602,23 @@ acc = np.bincount(inv, Lb.reshape(-1)[inm])
 cnt = np.bincount(inv)
 Lsym = Lb.copy().reshape(-1)
 Lsym[inm] = (acc / cnt)[inv]
-Lsym = blur(Lsym.reshape(TH_, TW_).astype(np.float32), 4)
+Lsym = blur(Lsym.reshape(TH_, TW_).astype(np.float32), 4 * TSC)
 gradient = (Lb - Lsym) + (Lsym - Lref) * 0.5
 # ... and the mid scale (a shadowed cheek, one lit side of the nose): mirrored too, the fine detail as painted
-Lm_, _ = _nblur(L[..., None], (skin_t & (front > 0.1)).astype(np.float32), 10)
+Lm_, _ = _nblur(L[..., None], (skin_t & (front > 0.1)).astype(np.float32), 10 * TSC)
 Lm_ = Lm_[..., 0] - Lb
 acc = np.bincount(inv, Lm_.reshape(-1)[inm])
 Lms = Lm_.copy().reshape(-1)
 Lms[inm] = (acc / cnt)[inv]
-Lms = blur(Lms.reshape(TH_, TW_).astype(np.float32), 3)
+Lms = blur(Lms.reshape(TH_, TW_).astype(np.float32), 3 * TSC)
 gradient = gradient + (Lm_ - Lms) * smooth(0.2, 0.5, front)
 lc2 = lc - gradient[..., None]
 # the painting's mid-scale shading (dark rings round the eyes, under the nose / lips): its darkening 40 % out -- the
 # game's light and our sockets shade them again
 Lc2 = lc2.mean(-1)
-Lmid = blur(Lc2.astype(np.float32), 8) - blur(Lc2.astype(np.float32), 40)
-lc2 = lc2 - 0.4 * np.minimum(Lmid, 0)[..., None] * front[..., None]
+Lmid = blur(Lc2.astype(np.float32), 8 * TSC) - blur(Lc2.astype(np.float32), 40 * TSC)
+MIDSHADE = float(os.environ.get("AI3D_MIDSHADE", "0.4"))  # subject skin.midShadeOut: how much of it goes
+lc2 = lc2 - MIDSHADE * np.minimum(Lmid, 0)[..., None] * front[..., None]
 alb = np.exp(lc2)
 ratio = alb / np.maximum(game, 1e-4)
 rmed = np.median(ratio[cheek], 0)
@@ -597,9 +629,21 @@ valid = got & (tl_ == 0)  # (the AI's eyeballs and hair: the skin round them -- 
 # ... and its painted short hair at the temples / over the ears (labelled skin, but much darker than the skin there)
 templ = (L - Lref < math.log(0.5)) & (z_ > -0.005) & (np.abs(x_) > 0.045)
 valid &= ~templ
+# Brows as cards (AI3D_BROWS=card: the identity's own brow asset, built by build_identities.py): the AI's painted brows
+# out of the skin -- dark texels above the lids, filled from the skin round them.
+BROWS_CARD = os.environ.get("AI3D_BROWS") == "card"
+if BROWS_CARD:
+    ez_ = lm["eye_z"] - lm["mid"][2]
+    browz = (z_ > ez_ + 0.013) & (z_ < ez_ + 0.04) & (np.abs(x_) > 0.006) & (np.abs(x_) < 0.068)
+    browd = browz & (L - Lref < math.log(0.72))
+    browd = blur(browd.astype(np.float32), 3 * TSC) > 0.15
+    valid &= ~browd
+    log("brows out of the skin: texels", int(browd.sum()))
 lr = np.log(np.maximum(ratio, 1e-4))
 lr = _fill(lr.astype(np.float32), valid)
-feather = smooth(0.55, 0.95, blur(M.astype(np.float32), 6))
+if BROWS_CARD:  # (filled from round them, the brows' place took the lids' make-up and the hair's shade: plain skin)
+    lr = lr * (1 - np.clip(blur(browd.astype(np.float32), 4 * TSC) * 1.5, 0, 1))[..., None]
+feather = smooth(0.55, 0.95, blur(M.astype(np.float32), 6 * TSC))
 # the face's median onto the tone, all channels: the AI's hue against the tone's goes to the whole body instead
 # (identityData tint, character.ts: the body's tone x the identity's tint), so face, neck and ears stay one skin
 lmed = np.log(rmed)
@@ -609,7 +653,62 @@ side = smooth(0.05, 0.064, np.abs(x_)) * smooth(-0.02, 0.0, z_)
 lr = lr * (1 - side[..., None])
 TINT = np.exp(lmed - lmed.mean())
 log("identity tint (linear, x the tone)", np.round(TINT, 3).tolist())
-ratio_o = np.exp(np.clip(lr, np.log(0.02), np.log(1.99)))
+RATIO_MIN = float(os.environ.get("AI3D_RATIO_MIN", "0.02"))  # subject skinFit.ratioMin: the darkest the face may go
+ratio_o = np.exp(np.clip(lr, np.log(RATIO_MIN), np.log(1.99)))
+# ── make-up painted by our own lids, not projected (AI3D_MAKEUP, subject `makeup`): the AI texture's lids / brows
+# landed off our lids (the openings differ), and its painted forehead carried hair shadow. Above the lids the skin is
+# the base's (brows are cards); then coral shadow on the upper lid, a thin liner along its edge with a wing, lip colour
+# and a mole, each as the colour it should read as at the identity's tone: ratio = target / (game x tint).
+_mk = json.loads(os.environ.get("AI3D_MAKEUP", "null") or "null")
+if _mk:
+    srgb = lambda c: s2l(np.array([int(c[i:i + 2], 16) for i in (0, 2, 4)], np.float64) / 255.0)
+    gt = np.maximum(game * TINT[None, None, :], 1e-4)
+    Xw, Zw, Yw = P[..., 0], P[..., 2], P[..., 1]
+    fr = front > 0.15
+    ez_ = lm["eye_z"] - lm["mid"][2]
+    # 1. above the lids: plain skin (brows are cards; no forehead stain from the AI's hairline shade)
+    up = smooth(ez_ + 0.008, ez_ + 0.016, z_) * M
+    lr_o = np.log(ratio_o) * (1 - up[..., None])
+    def paint(mask, col, k=1.0):
+        global lr_o
+        m = np.clip(mask * k, 0, 1)[..., None]
+        lr_o = lr_o * (1 - m) + np.log(srgb(col)[None, None, :] / gt) * m
+    ehw, ehh = 0.0143 * EYE_SX, 0.0042 * EYE_SZ
+    for s_ in (-1, 1):
+        c = eyes_al[s_]["c"]
+        dx = (Xw - c[0]) * s_  # + outward
+        dz = Zw - c[2]
+        near = fr & (Yw < c[1] + 0.02) & (np.abs(dx) < 0.045) & (np.abs(dz) < 0.03)
+        zl = ehh * np.sqrt(np.clip(1 - (np.minimum(np.abs(dx), ehw) / ehw) ** 2, 0, 1)) + float(_mk.get("lidLift", 0.0006))
+        d = dz - zl
+        # the eye zone itself: plain skin first (the AI's lid colours land off our lids)
+        zone = near * (1 - smooth(ehw * 1.5, ehw * 1.9, np.abs(dx))) * smooth(-0.012, -0.006, dz) * (1 - smooth(0.02, 0.026, dz))
+        lr_o = lr_o * (1 - zone[..., None])
+        # coral shadow: the upper lid up to just over the crease, longer and higher at the outer corner
+        reach = float(_mk.get("reach", 0.011)) + 0.005 * np.clip(dx / ehw, 0, 1)
+        shadow = near * smooth(-0.0005, 0.0012, d) * (1 - smooth(reach * 0.7, reach, d)) * (1 - smooth(ehw * 0.95, ehw * 1.45, np.where(dx > 0, dx * 0.85, -dx)))
+        paint(shadow, _mk["shadow"], float(_mk.get("shadowK", 0.75)))
+        log("make-up eye", s_, "near", int(near.sum()), "shadow>0.5", int((shadow > 0.5).sum()), "d range in near", np.round(np.percentile(d[near], [5, 50, 95]) * 1000, 1).tolist() if near.any() else None, "zl max mm", round(float(zl.max()) * 1000, 1))
+        # liner: along the lid's edge, thickening outward, then the wing up and out from the outer corner
+        thick = float(_mk.get("linerW", 0.0008)) + 0.0008 * np.clip(dx / ehw, 0, 1)
+        liner = near * (np.abs(dx) < ehw * 1.02) * (1 - smooth(thick * 0.6, thick, np.abs(d + 0.0002)))
+        wl = float(_mk.get("wing", 0.008))
+        t = np.clip((dx - ehw) / wl, 0, 1)
+        wing = near * (dx > ehw * 0.98) * (dx < ehw + wl) * (1 - smooth(0.0004 * (1 - t) + 0.00015, 0.0008 * (1 - t) + 0.0003, np.abs(dz - (zl * 0 + 0.0006 + 0.5 * (dx - ehw)))))
+        paint(np.maximum(liner, wing), _mk["liner"], 1.0)
+    # lips: the stomion (aligned from the AI's profile) as their centre
+    st_al = mk_ai["st"] @ (s_al * R_al).T + t_al
+    lw, lh = float(_mk.get("lipW", 0.024)), float(_mk.get("lipH", 0.009))
+    lipm = fr * smooth(1.0, 0.75, np.sqrt(((Xw - st_al[0]) / lw) ** 2 + ((Zw - st_al[2]) / lh) ** 2))
+    paint(lipm, _mk["lips"], float(_mk.get("lipsK", 0.55)))
+    # mole: on her left cheek (+x), below the eye's outer corner
+    if _mk.get("mole"):
+        mx, mz = _mk["mole"]["at"]
+        el = eyes_al[1]["c"]
+        mm = fr * (1 - smooth(0.0006, 0.0013, np.hypot(Xw - (el[0] + mx), Zw - (st_al[2] + mz))))
+        paint(mm, _mk["mole"]["col"], 0.85)
+    ratio_o = np.exp(np.clip(lr_o, np.log(0.03), np.log(1.99)))
+    log("make-up painted:", list(_mk.keys()))
 rough = np.where(np.isfinite(rgh), rgh, 0.5)
 rmed_r = np.median(rough[cheek])
 rough = 0.5 + (rough - rmed_r) * 0.8 * feather
@@ -630,11 +729,13 @@ ident = [i for i in IDS[SEX] if i["id"] == IDENT][0]
 ep = mhmat_texture(os.path.join(MPFB_USER, "eyes", "materials", ident["eyes"] + ".mhmat"))
 ai_eye_texture(ep, os.path.join(od, f"eyes_{IDENT}.png"), iris_lin)
 # brows: painted in the skin (from the AI texture); the brow card stays in place but transparent
-bw_ = np.zeros((64, 64, 4), np.float32)
-save_png(bw_, os.path.join(od, f"brow_{IDENT}.png"), "brow_off", alpha=True)
 bi = json.load(open(os.path.join(od, "brow_uv.json")))
-u = g["brows"].data.uv_layers.active.data
-bi[IDENT] = dict(asset=base_brow, faces=[list(p.vertices) for p in g["brows"].data.polygons], uv=[[tuple(u[li].uv) for li in p.loop_indices] for p in g["brows"].data.polygons])
+if not BROWS_CARD:
+  bw_ = np.zeros((64, 64, 4), np.float32)
+  save_png(bw_, os.path.join(od, f"brow_{IDENT}.png"), "brow_off", alpha=True)
+  u = g["brows"].data.uv_layers.active.data
+  bi[IDENT] = dict(asset=base_brow, faces=[list(p.vertices) for p in g["brows"].data.polygons], uv=[[tuple(u[li].uv) for li in p.loop_indices] for p in g["brows"].data.polygons])
+# (card mode: build_identities.py's brow card texture and UV entry for the identity's brow asset stay)
 json.dump(bi, open(os.path.join(od, "brow_uv.json"), "w"))
 # meta: this identity's entry (keeps its place in the atlas)
 for e in meta["identities"]:

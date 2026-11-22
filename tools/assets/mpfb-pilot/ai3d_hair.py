@@ -18,6 +18,9 @@ NAME = os.environ.get("AI3D_HAIR_NAME", "ai_f2_afro")  # ai3d.mjs: parts.hair.na
 SEX = os.environ.get("AI3D_SEX", "f")
 IDENT_DIR = os.environ.get("AI3D_IDENT_DIR") or os.path.join(HERE, "ident")
 MAX_TRIS = 11500
+FREE_ENDS = float(os.environ.get("AI3D_HAIR_ZMIN", "-0.04")) < -0.08  # long hair (see ht below)
+if FREE_ENDS:
+    MAX_TRIS = 20000  # (long hair: four times the surface of a short crop)
 TEX = 512
 NB = 13380
 GAME_SCALE = 1.0543  # add_identities.mjs: the shipped female body is the Blender human x 1.054 (its field's fades)
@@ -37,7 +40,12 @@ ez = lm["eye_z"]
 VC = A["VC"]
 lab[(((VA[:, 2] > ez + 0.07) & (VA[:, 1] > -0.09)) | (VA[:, 2] > ez + 0.09)) & (lab != 3)] = 1
 # (the nape: no lower than the ear lobes -- below that the AI's dark neck shadow, not hair)
-ht = ((lab[TA] == 1).sum(1) >= 2) & (VA[TA].min(1)[:, 2] > ez - 0.04)
+# (AI3D_HAIR_ZMIN, subject parts.hair.zMin: long hair goes on down the back, to the bust's cut)
+ht = ((lab[TA] == 1).sum(1) >= 2) & (VA[TA].min(1)[:, 2] > ez + float(os.environ.get("AI3D_HAIR_ZMIN", "-0.04")))
+if FREE_ENDS:
+    # (swept back: the forehead in front of the hairline is skin, its highlight as light and grey as the hair)
+    cen = VA[TA].mean(1)
+    ht &= ~((cen[:, 1] < -0.075) & (cen[:, 2] < ez + 0.085) & (np.abs(cen[:, 0]) < 0.06))
 H_T = TA[ht]
 H_UV = FUV[ht]
 print("HAIR hi-res tris", len(H_T), flush=True)
@@ -124,7 +132,7 @@ for _ in range(3):
     bmc.from_mesh(me)
     nbnd = sum(1 for e in bmc.edges if e.is_boundary)
     bmc.free()
-    target = MAX_TRIS - 2 * nbnd - 50
+    target = MAX_TRIS - (0 if FREE_ENDS else 2 * nbnd) - 50
     if len(me.polygons) <= target:
         break
     dec = ob.modifiers.new("dec", "DECIMATE")
@@ -156,6 +164,9 @@ for e in bnd_e:
         if v in inner:
             continue
         h = bvh_head.find_nearest(v.co)
+        # (long hair: its free ends -- down the back, at the bust's cut -- are not skirted to the scalp)
+        if FREE_ENDS and (h[0] is None or h[3] > 0.02):
+            continue
         p = h[0] - h[1] * 0.0015 if h[0] is not None else v.co
         inner[v] = bm.verts.new(p)
 for e in bnd_e:
@@ -164,6 +175,8 @@ for e in bnd_e:
     # (winding as the face's: the skirt faces outward with the hair)
     loop = [l for l in f0.loops if l.edge == e][0]
     a, b = (loop.vert, loop.link_loop_next.vert)
+    if a not in inner or b not in inner:
+        continue
     try:
         f = bm.faces.new((b, a, inner[a], inner[b]))
         f.material_index = 1  # (the skirt: painted the hair's dark base, below)

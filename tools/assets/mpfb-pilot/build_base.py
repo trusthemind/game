@@ -314,6 +314,54 @@ def neck_girth(sex, body, rig):
     print("NECK girth push", sex, k, "verts", n, flush=True)
 
 
+FACE_SUBDIV = os.environ.get("ASHFALL_FACE_SUBDIV", "0") == "1"  # (off: +100-130 KB per GLB, over budget; see the hero-head note)
+
+
+def subdivide_face(sex, body, rig, others):
+    """Split the front of the face once (see the call). Returns the triangles added."""
+    me = body.data
+    eyes = [o for o in others if ("eye" in o.name.lower() or "low-poly" in o.name.lower()) and "brow" not in o.name.lower() and "lash" not in o.name.lower()]
+    ez = sum((o.matrix_world @ v.co).z for o in eyes for v in o.data.vertices) / max(1, sum(len(o.data.vertices) for o in eyes))
+    ex = sum(abs((o.matrix_world @ v.co).x) for o in eyes for v in o.data.vertices) / max(1, sum(len(o.data.vertices) for o in eyes))
+    gi = body.vertex_groups["head"].index
+    hw = [0.0] * len(me.vertices)
+    for v in me.vertices:
+        for g in v.groups:
+            if g.group == gi:
+                hw[v.index] = g.weight
+    Mw = body.matrix_world
+    t0 = tri_count(body)
+    bm = bmesh.new()
+    bm.from_mesh(me)
+    bm.faces.ensure_lookup_table()
+    sel = []
+    for f in bm.faces:
+        c = Mw @ f.calc_center_median()
+        n = (Mw.to_3x3() @ f.normal).normalized()
+        if not (all(hw[v.index] > 0.5 for v in f.verts) and n.y < -0.15):
+            continue
+        # where a face's character is: the eyes (lids, corners, up to the brows), the nose, the lips and the chin
+        eyes_z = abs(abs(c.x) - ex) < 0.032 and ez - 0.022 < c.z < ez + 0.03
+        nose = abs(c.x) < 0.024 and ez - 0.068 < c.z < ez - 0.005
+        mouth = abs(c.x) < 0.038 and ez - 0.118 < c.z < ez - 0.06
+        if eyes_z or nose or mouth:
+            sel.append(f)
+    edges = list({e for f in sel for e in f.edges})
+    ret = bmesh.ops.subdivide_edges(bm, edges=edges, cuts=1, use_grid_fill=True, smooth=0.0)
+    # The split leaves n-gons with straight-through midpoints (a triangle with a split side is a 4-gon whose 4 corners
+    # lie on a triangle): the exporter's fan cut them into zero-area triangles -> black / white specks. Cut them
+    # here, beauty-first, and only them (the rest of the body keeps its triangles).
+    touched = {f for e in ret["geom"] if isinstance(e, bmesh.types.BMEdge) for f in e.link_faces}
+    touched |= {f for f in ret["geom"] if isinstance(f, bmesh.types.BMFace)}
+    bmesh.ops.triangulate(bm, faces=[f for f in touched if f.is_valid and len(f.verts) > 3], quad_method="BEAUTY", ngon_method="BEAUTY")
+    bm.to_mesh(me)
+    bm.free()
+    me.update()
+    added = tri_count(body) - t0
+    print("FACE subdivided", len(sel), "faces, +", added, "tris, verts", len(me.vertices), flush=True)
+    return added
+
+
 def soften_jaw_normals(body, rig):
     """The concave corner under the jaw (its underside meeting the throat): the shading normals averaged over a few rings
     there, so the jaw's shadow fades into the neck instead of ending in a crisp dark line from the ear to the chin."""
@@ -466,6 +514,11 @@ def build(sex):
             bpy.ops.object.modifier_move_to_index(modifier="decimate", index=0)
         apply_mod(body, "decimate")
         body.vertex_groups.remove(body.vertex_groups["decimate_keep"])
+        # More resolution where faces need it (ASHFALL_FACE_SUBDIV=0: off): after the decimation (so the rest of the
+        # body is exactly what it was), the front of the face -- lids, eye corners, nose, lips, chin -- split once
+        # (UVs, weights and the shape keys interpolated); the normals below come from the full mesh as everywhere else.
+        if FACE_SUBDIV:
+            subdivide_face(sex, body, rig, others)
         for m in (body, ref):
             for p in m.data.polygons:
                 p.use_smooth = True

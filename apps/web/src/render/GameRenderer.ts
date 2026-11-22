@@ -40,7 +40,7 @@ interface Lighting {
   flashlight: number;
 }
 
-const LIGHTING: Record<Raid['timeOfDay'], Lighting> = {
+export const LIGHTING: Record<Raid['timeOfDay'], Lighting> = {
   day: {
     bg: 0x0a0c0b,
     fog: 0x9aa7ad,

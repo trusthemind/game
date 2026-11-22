@@ -55,7 +55,8 @@ hairm = mesh("hairm", HF["V"], HF["T"]) if HF is not None else None
 if hairm is not None:
     hcol = hairm.data.color_attributes.new("sk", "FLOAT_COLOR", "CORNER")
     cc = np.repeat(np.where(HF["skirt"][:, None] == 1, [[0.9, 0.2, 0.2, 1]], [[0.25, 0.2, 0.18, 1]]), 3, axis=0).astype(np.float32)
-    hcol.data.foreach_set("color", cc.ravel())
+    if len(cc) == len(hcol.data):  # (a long hair's mesh can lose degenerate faces on the way in: then uncoloured)
+        hcol.data.foreach_set("color", cc.ravel())
 mat = bpy.data.materials.new("tex")
 mat.use_nodes = True
 nt = mat.node_tree
