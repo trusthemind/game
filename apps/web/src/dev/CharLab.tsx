@@ -15,6 +15,8 @@ import { buildGun } from '../render/gunsmith';
 import { attachSkinned, cloneHuman } from '../render/human';
 import { CharacterView, lookFor, renderPortrait, type Appearance } from '../render/character';
 import type { WorldUniforms } from '../render/patches';
+import { formatFit, measureFit } from './fitMetrics';
+import * as fitting from '../render/fitting';
 
 /** Dev-only lineup of characters/outfits/weapons (open /#charlab). Used for visual checks and screenshots. */
 export function CharLab() {
@@ -98,6 +100,30 @@ export function CharLab() {
       );
       cam.position.set(0, 1.9, 5.2);
       cam.lookAt(0, 1.2, 0);
+    }
+    if (view === 'fit') {
+      // Every wearable and every melee weapon on someone, for the numeric fit report (no rendering).
+      cast.length = 0;
+      const kits: [string[], 'primary' | 'secondary' | 'melee', string?][] = [
+        [['paca:armor', 'ssh68:helmet', 'b_sling:backpack', 'knife:melee'], 'melee'],
+        [['6b23:armor', 'r_bank:rig', 'zsh:helmet', 'b_daypack:backpack', 'machete:melee'], 'melee'],
+        [['gzhel:armor', 'r_mbss:rig', 'altyn:helmet', 'kukri:melee'], 'melee'],
+        [['trooper:armor', 'r_alpha:rig', 'b_pilgrim:backpack', 'ak74m:primary'], 'primary'],
+        [['slick6:armor', 'b_attack:backpack', 'pm:secondary'], 'secondary'],
+        [['r_scav:rig', 'bayonet:melee'], 'melee', 'beanie'],
+        [['karambit:melee'], 'melee', 'cap'],
+        [['cleaver:melee'], 'melee', 'ushanka'],
+        [['hatchet:melee'], 'melee', 'bandana'],
+        ...['tomahawk', 'axe', 'sledge', 'crowbar', 'bat', 'shovel', 'rebar'].map((id) => [[`${id}:melee`], 'melee'] as [string[], 'melee']),
+        [['svd:primary'], 'primary'],
+      ];
+      // The armour kits twice, on different bodies (male/female builds differ).
+      kits.forEach(([eq, active, hat], i) => {
+        for (const seed of i < 5 ? [i + 3, i + 30] : [i + 3]) {
+          const look = lookFor(seed, i % 2 ? 'raider' : 'scav');
+          cast.push({ look: hat ? { ...look, hat: hat as never, topStyle: look.topStyle === 'hoodie' ? 'tee' : look.topStyle } : look, eq, active, speed: 0 });
+        }
+      });
     }
     if (view === 'hats') {
       // Headwear and prints up close.
@@ -316,6 +342,23 @@ export function CharLab() {
           'px';
         document.body.appendChild(img);
       }
+      // &cam=x,y,z,tx,ty,tz frames one spot (a head, a hand) for small, cheap screenshots.
+      const camArg = new URLSearchParams(location.hash.split('?')[1] ?? '').get('cam');
+      if (camArg) {
+        const c = camArg.split(',').map(Number);
+        if (c.length === 6 && c.every(Number.isFinite)) {
+          cam.position.set(c[0]!, c[1]!, c[2]!);
+          cam.lookAt(c[3]!, c[4]!, c[5]!);
+        }
+      }
+      if (view === 'fit') {
+        // Settle the pose, then measure.
+        for (let k = 0; k < 30; k++) for (const { v, a } of views) v.update(a, 0.05, true, true);
+        const rows = views.flatMap(({ v }, i) => measureFit(v, `${i}:${cast[i]!.look.sex}`));
+        (window as unknown as { __fit?: unknown }).__fit = { rows, text: formatFit(rows) };
+      }
+      (window as unknown as { __labViews?: unknown; __fitting?: unknown }).__labViews = views;
+      (window as unknown as { __fitting?: unknown }).__fitting = fitting;
       (window as unknown as { __labReady?: boolean }).__labReady = true;
     });
     let last = performance.now();

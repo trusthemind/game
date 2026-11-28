@@ -9,6 +9,7 @@ import { armorModel, BACKPACK_TINT, hatModel, helmetModel, rigModel, slingModel 
 import { HEAVY_MELEE, meleeModel, REVERSE_GRIP } from './melee3d';
 import { ARMOR_SPECS, details, RIG_SPECS, shellParts, shellShader, type ArmorSpec } from './armorShell';
 import { itemModel } from './thumbnails';
+import { buildSurface, clearanceOffsets, dominantBone, fistCenter, fitToSurface, torsoFrame, worldVertex } from './fitting';
 import { attachSkinned, cloneHuman, type HumanParts } from './human';
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -824,7 +825,7 @@ function outfitPieces(
   const feet = lib.outfits.get(`${a.sex}_${a.feet ?? kind}`) ?? top;
   const out: { src: THREE.SkinnedMesh; color: number; pattern: Pattern }[] = [];
   const pick = (list: THREE.SkinnedMesh[], re: RegExp) => list.filter((m) => re.test(m.name));
-  for (const src of [...pick(top, /Body|Arms|Hood/), ...pick(legs, /Legs|Belt/), ...pick(feet, /Feet/)]) {
+  for (const src of [...pick(top, /Body|Arms|Hood/).filter((m) => !/Belt/.test(m.name)), ...pick(legs, /Legs|Belt/), ...pick(feet, /Feet/)]) {
     const n = src.name;
     // Fantasy extras that don't belong in a post-Soviet town.
     if (/Pauldron|Bracer/.test(n)) continue;
@@ -1125,6 +1126,8 @@ export class CharacterView {
   private reverseGrip = false;
   /** index_01, middle_01, pinky_01, thumb_01 of the right hand: they define the fist the weapon sits in. */
   private fingers: (THREE.Bone | null)[] = [];
+  /** Knuckle, middle and end joints of the four fingers: the ring a gripped handle passes through. */
+  private fistJoints: THREE.Bone[] = [];
   private handR: THREE.Bone | null = null;
   private handL: THREE.Bone | null = null;
   private aimT = 0;
@@ -1210,6 +1213,9 @@ export class CharacterView {
     this.fingers = ['index_01_r', 'middle_01_r', 'pinky_01_r', 'thumb_01_r'].map(
       (n) => this.skinned.skeleton.getBoneByName(n) ?? null,
     );
+    this.fistJoints = ['index', 'middle', 'ring', 'pinky']
+      .flatMap((f) => ['01', '02', '03'].map((k) => this.skinned.skeleton.getBoneByName(`${f}_${k}_r`)))
+      .filter((b): b is THREE.Bone => !!b);
     this.mixer = new THREE.AnimationMixer(this.model);
     this.buildBody(shadows);
     this.root.add(this.gear);
@@ -1324,45 +1330,91 @@ export class CharacterView {
       // A bandana is a band round the forehead; the rest cover the crown.
       const brow = hc.y + hs.y * (hat === 'cap' ? 0.1 : hat === 'bandana' ? 0.2 : 0.06);
       const top = hat === 'bandana' ? brow + hs.y * 0.24 : head.max.y + hs.y * 0.07;
-      add(
-        /^head$/i,
-        fit(
-          hatModel(hat, this.look.hatColor ?? 0x2a2a2a),
+      const hatWrap = fit(
+          tagFit(hatModel(hat, this.look.hatColor ?? 0x2a2a2a), `hat:${hat}`),
           new THREE.Vector3(hs.x * 1.16, top - brow, hs.z * 1.15),
           new THREE.Vector3(hc.x, brow, hc.z - hs.z * 0.03),
-        ),
       );
+      add(/^head$/i, hatWrap);
+      this.fitHead(hatWrap, `hat:${hat}`, HEADWEAR_CLEARANCE[hat] ?? 0.004);
     }
     if (s.helmet) {
       const id = s.helmet.def;
       // Rim just above the brow, dome over the crown; the Altyn's faceplate hangs lower.
       const brow = hc.y + hs.y * (id === 'altyn' ? -0.06 : 0.04);
       const top = head.max.y + hs.y * 0.06;
-      add(
-        /^head$/i,
-        fit(
-          helmetModel(id),
+      const helmetWrap = fit(
+          tagFit(helmetModel(id), `helmet:${id}`),
           new THREE.Vector3(hs.x * 1.32, top - brow, hs.z * 1.3),
           new THREE.Vector3(hc.x, brow, hc.z - hs.z * 0.03),
-        ),
       );
+      add(/^head$/i, helmetWrap);
+      this.fitHead(helmetWrap, `helmet:${id}`, id === 'altyn' ? 0.014 : 0.012);
     }
     // Armour and rigs: shells cut from this body's own torso, skinned to its skeleton (see armorShell.ts).
+    const worn: THREE.SkinnedMesh[] = [];
     const wear = (id: string, spec: ArmorSpec | undefined): boolean => {
       const body = this.human?.body;
       if (!spec || !body) return false;
       const parts = shellParts(body, id, spec);
-      for (const { shell, color } of parts)
-        for (const geo of [shell.geometry, shell.rim]) {
+      // Clothes are thicker than the gap the shell was cut with: push the shell out wherever buckles,
+      // collars or a previous layer would poke through (measured on this character, cached per combination).
+      const clothes = this.outfitMeshes.filter((m) => m.visible);
+      const cacheKey = `${body.geometry.uuid}|${clothes.map((m) => m.name).join(',')}|${worn.map((m) => m.userData.fit as string).join(',')}|${id}`;
+      let offsets = clearanceCache.get(cacheKey);
+      if (!offsets) {
+        // Clothes and shell are skinned differently, so they part or collide as the pose changes: clear
+        // the clothes in each pose the character spends time in and keep the biggest push per vertex.
+        const probes = parts.map(({ shell }) => {
+          const probe = new THREE.SkinnedMesh(shell.geometry);
+          probe.bind(body.skeleton, body.bindMatrix);
+          body.parent!.add(probe);
+          return probe;
+        });
+        const merged: (Float32Array | null)[] = parts.map(() => null);
+        this.inPoses(FIT_POSES, () => {
+          this.root.updateMatrixWorld(true);
+          const under = buildSurface(
+            [...this.bodyMeshes, ...clothes, ...worn],
+            (m, i) => {
+              const sk = m as THREE.SkinnedMesh;
+              return !ARM_BONES.test(sk.skeleton.bones[dominantBone(sk, i)]?.name ?? '');
+            },
+            this.torsoFrame(),
+          );
+          probes.forEach((probe, pi) => {
+            const off = clearanceOffsets(probe, under, 0.006);
+            if (!off) return;
+            const m = (merged[pi] ??= new Float32Array(off.length));
+            for (let i = 0; i < off.length; i += 3)
+              if (Math.hypot(off[i]!, off[i + 1]!, off[i + 2]!) > Math.hypot(m[i]!, m[i + 1]!, m[i + 2]!)) m.set(off.subarray(i, i + 3), i);
+          });
+        });
+        for (const p of probes) body.parent!.remove(p);
+        offsets = merged;
+        clearanceCache.set(cacheKey, offsets);
+      }
+      parts.forEach(({ shell, color }, pi) => {
+        for (const geo of offsetShell(shell, offsets[pi] ?? null)) {
           const m = new THREE.SkinnedMesh(geo, shellMat(spec, color, shell.frame.k, this.u));
+          m.userData.fit = `${ARMOR_SPECS[id] ? 'armor' : 'rig'}:${id}`;
           m.bind(body.skeleton, body.bindMatrix);
           m.castShadow = true;
           m.frustumCulled = false;
           body.parent!.add(m);
           this.gearAttachments.push(m);
+          worn.push(m);
         }
+      });
       const shell = parts[0]!.shell;
-      for (const d of details(shell, spec, (c) => gearSkinMat(c, 0.9, this.u))) add(/^spine_03$/, d);
+      const main = offsets[0] ?? null;
+      for (const d of details(shell, spec, (c) => gearSkinMat(c, 0.9, this.u))) {
+        // Pouches ride on the shell, so they move out with it.
+        if (main) d.position.add(offsetAt(shell.geometry, main, d.position));
+        // Ride on the bone that moves the shell under the pouch (a belly pouch follows the waist, not the chest).
+        const bone = body.skeleton.bones[dominantBone(body, nearestVertex(shell.geometry, d.position))]?.name;
+        add(bone ? new RegExp(`^${bone}$`) : /^spine_03$/, tagFit(d, `detail:${id}`));
+      }
       return true;
     };
     if (s.armor && !wear(s.armor.def, ARMOR_SPECS[s.armor.def])) {
@@ -1412,6 +1464,7 @@ export class CharacterView {
         }
       }
       if (bp) {
+        tagFit(bp, `backpack:${id}`);
         // Bigger packs ride higher and stick out further.
         const k = 0.75 + (d.w * d.h) / 40;
         const h = cs.y * 1.35 * k;
@@ -1443,6 +1496,7 @@ export class CharacterView {
         const b = new THREE.Box3().setFromObject(src);
         this.heldLen = d.melee ? b.max.z : b.getSize(tmpV).z;
         if (d.melee) this.held.matrixAutoUpdate = false;
+        this.held.userData.fit = `${d.melee ? 'melee' : 'gun'}:${held.def}`;
         this.gear.add(this.held);
       }
     }
@@ -1606,9 +1660,83 @@ export class CharacterView {
       this.yawSaved.length = 0;
       this.mixer.update(dt);
       this.twistLegs(a, dt, moving && !zombie && !sprint && !a.crouching ? along : null);
+      // The animation clips leave the fingers straight: close the hands round whatever they hold.
+      const holding = !!this.held?.visible && !zombie;
+      this.curlHand('r', holding ? 1 : 0);
+      this.curlHand('l', this.treatProp ? 1 : holding && this.heldKind === 'gun' && this.heldLen >= 0.4 ? 0.55 : 0);
     }
     this.placeHeld(a);
     this.placeTreatProp();
+  }
+
+  /**
+   * Refit a hat or helmet (already roughly placed by its bounding box) to the actual skull: scale and
+   * shift it so its crown sits `clearance` metres off the head all round. Measured once per body mesh
+   * and piece, then reused.
+   */
+  private fitHead(wrap: THREE.Object3D, label: string, clearance: number): void {
+    const body = this.human?.body;
+    if (!body || !wrap.parent) return;
+    wrap.updateMatrix();
+    const key = `${body.geometry.uuid}|${label}`;
+    let local = headFitCache.get(key);
+    if (!local) {
+      this.root.updateMatrixWorld(true);
+      const heads = new Map(this.bodyMeshes.map((m) => [m, m.skeleton.bones.findIndex((b) => /^head$/i.test(b.name))]));
+      const skull = buildSurface(this.bodyMeshes, (m, i) => dominantBone(m as THREE.SkinnedMesh, i) === heads.get(m as THREE.SkinnedMesh));
+      const crown = (wrap.children[0]?.userData.shell as THREE.Object3D | undefined) ?? wrap;
+      const sampleOf = (root: THREE.Object3D, max: number, skip?: THREE.Object3D) => {
+        const out: THREE.Vector3[] = [];
+        root.traverse((o) => {
+          const m = o as THREE.Mesh;
+          if (!m.isMesh || o === skip) return;
+          const count = m.geometry.attributes.position!.count;
+          for (let i = 0; i < count; i += Math.max(1, Math.floor(count / max))) out.push(worldVertex(m, i, new THREE.Vector3()));
+        });
+        return out;
+      };
+      const sample = sampleOf(crown, 250);
+      const rest = crown === wrap ? [] : sampleOf(wrap, 60, crown);
+      const anchor = new THREE.Vector3().setFromMatrixPosition(wrap.matrixWorld);
+      const frame = this.root.getWorldQuaternion(new THREE.Quaternion());
+      const t = fitToSurface(sample, skull, anchor, frame, clearance, rest);
+      const parent = wrap.parent.matrixWorld;
+      local = parent.clone().invert().multiply(t).multiply(parent).multiply(wrap.matrix);
+      headFitCache.set(key, local);
+    }
+    wrap.matrixAutoUpdate = false;
+    wrap.matrix.copy(local);
+    wrap.matrixWorldNeedsUpdate = true;
+  }
+
+  /** Run `fn` with the skeleton in each named clip's pose (a third of the way in), then put it back. */
+  private inPoses(names: string[], fn: () => void): void {
+    const bones = this.skinned.skeleton.bones;
+    const saved = bones.map((b) => [b.position.clone(), b.quaternion.clone(), b.scale.clone()] as const);
+    for (const name of names) {
+      const clip = this.lib.clips.get(name);
+      if (!clip) continue;
+      const mixer = new THREE.AnimationMixer(this.model);
+      mixer.clipAction(clip).play();
+      mixer.update(clip.duration / 3);
+      fn();
+      mixer.stopAllAction();
+      mixer.uncacheRoot(this.model);
+    }
+    bones.forEach((b, i) => {
+      b.position.copy(saved[i]![0]);
+      b.quaternion.copy(saved[i]![1]);
+      b.scale.copy(saved[i]![2]);
+    });
+    this.root.updateMatrixWorld(true);
+  }
+
+  /** The torso's own frame (pelvis → neck), for layering gear in whatever pose the body is in. */
+  torsoFrame(): ReturnType<typeof torsoFrame> {
+    const sk = (this.human?.body ?? this.skinned).skeleton;
+    const at = (n: string) => (sk.getBoneByName(n) ?? this.root).getWorldPosition(new THREE.Vector3());
+    const right = new THREE.Vector3(1, 0, 0).applyQuaternion(this.root.getWorldQuaternion(new THREE.Quaternion()));
+    return torsoFrame(at('pelvis'), at('neck_01'), right);
   }
 
   private treatDef: string | null = null;
@@ -1660,6 +1788,52 @@ export class CharacterView {
     this.gear.worldToLocal(tmpV);
     p.position.copy(tmpV);
     p.position.y -= 0.02;
+  }
+
+  private handBones = new Map<'r' | 'l', Record<string, THREE.Bone | undefined>>();
+
+  /**
+   * Close a hand into a fist (amount 0…1) on top of the animated pose: each finger joint turns towards
+   * the palm about the knuckle line, the thumb folds over. Saved and undone each frame like the leg twist.
+   */
+  private curlHand(side: 'r' | 'l', amount: number): void {
+    if (amount <= 0) return;
+    let b = this.handBones.get(side);
+    if (!b) {
+      b = {};
+      const sk = this.skinned.skeleton;
+      for (const f of ['index', 'middle', 'ring', 'pinky', 'thumb']) for (const k of ['01', '02', '03']) b[`${f}${k}`] = sk.getBoneByName(`${f}_${k}_${side}`);
+      b.hand = sk.getBoneByName(`hand_${side}`);
+      this.handBones.set(side, b);
+    }
+    const { hand, middle01, index01, pinky01, thumb01 } = b;
+    if (!hand || !middle01 || !index01 || !pinky01 || !thumb01) return;
+    for (const bone of Object.values(b)) if (bone && bone !== hand) this.yawSaved.push([bone, bone.quaternion.clone()]);
+    const w = hand.getWorldPosition(_cw);
+    const f = middle01.getWorldPosition(_cf).sub(w).normalize();
+    const across = index01.getWorldPosition(_ca).sub(pinky01.getWorldPosition(_cp));
+    across.addScaledVector(f, -across.dot(f)).normalize();
+    const palm = _cn.crossVectors(f, across);
+    if (palm.dot(thumb01.getWorldPosition(_ct).sub(w)) < 0) palm.negate();
+    // Turning a finger about f × palm moves it towards the palm.
+    const k = _ck.crossVectors(f, palm).normalize();
+    const deg = THREE.MathUtils.degToRad;
+    for (const fg of ['index', 'middle', 'ring', 'pinky'])
+      [78, 95, 55].forEach((a, j) => {
+        const bone = b[`${fg}0${j + 1}`];
+        if (bone) turnBone(bone, k, deg(a) * amount);
+      });
+    // Thumb: roll in towards the palm about the finger direction, then bend over the fingers.
+    const roll = Math.sign(_ct.crossVectors(f, across).dot(palm)) || 1;
+    turnBone(thumb01, f, roll * deg(28) * amount);
+    const t2 = b.thumb02;
+    const t3 = b.thumb03;
+    if (t2 && t3) {
+      const dir = t3.getWorldPosition(_ct).sub(t2.getWorldPosition(_cp)).normalize();
+      const bend = _ca.crossVectors(dir, palm).normalize();
+      turnBone(t2, bend, deg(35) * amount);
+      turnBone(t3, bend, deg(30) * amount);
+    }
   }
 
   private legYaw = 0;
@@ -1738,14 +1912,19 @@ export class CharacterView {
     const z = _fz
       .copy(across)
       .multiplyScalar(this.reverseGrip ? -1 : 1)
-      .addScaledVector(fwd, 0.35)
+      .addScaledVector(fwd, 0.15)
       .normalize();
     const y = _fy.copy(fwd).addScaledVector(z, -fwd.dot(z)).normalize();
     const x = _fx.crossVectors(y, z);
-    const grip = _fg
-      .copy(w)
-      .addScaledVector(fwd, palmLen * 0.95)
-      .addScaledVector(palm, palmLen * 0.32);
+    // The handle goes through the middle of the curled fingers (fitted on the live joints); with the hand
+    // too open to tell, fall back to a point just off the palm.
+    const ring = fistCenter(
+      this.fistJoints.map((b) => b.getWorldPosition(new THREE.Vector3())),
+      z,
+    );
+    const grip = ring
+      ? _fg.copy(ring.center)
+      : _fg.copy(w).addScaledVector(fwd, palmLen * 0.95).addScaledVector(palm, palmLen * 0.32);
     _fq.setFromRotationMatrix(_fmat.makeBasis(x, y, z));
     // Into gear space (gear is a child of the unscaled root).
     this.gear.updateWorldMatrix(true, false);
@@ -1800,6 +1979,70 @@ export class CharacterView {
   }
 }
 
+/** Poses armour clearance is measured in: standing, melee guard, aiming, running. */
+const FIT_POSES = ['Idle_Loop', 'Sword_Idle', 'Pistol_Aim_Neutral', 'Jog_Fwd_Loop'];
+const ARM_BONES = /^(upperarm|lowerarm|hand|index|middle|ring|pinky|thumb|head)/i;
+
+/** How far each kind of headwear sits off the skull, metres. */
+const HEADWEAR_CLEARANCE: Record<string, number> = { beanie: 0.004, cap: 0.004, bandana: 0.002, ushanka: 0.008 };
+const headFitCache = new Map<string, THREE.Matrix4>();
+const clearanceCache = new Map<string, (Float32Array | null)[]>();
+
+/** Copies of a shell's surface and rim with the clearance offsets applied (the originals are shared). */
+function offsetShell(
+  shell: { geometry: THREE.BufferGeometry; rim: THREE.BufferGeometry },
+  off: Float32Array | null,
+): [THREE.BufferGeometry, THREE.BufferGeometry] {
+  if (!off) return [shell.geometry, shell.rim];
+  const key = (a: THREE.BufferAttribute | THREE.InterleavedBufferAttribute, i: number) =>
+    `${a.getX(i).toFixed(5)},${a.getY(i).toFixed(5)},${a.getZ(i).toFixed(5)}`;
+  const surface = shell.geometry.clone();
+  const sp = surface.attributes.position!;
+  const byPos = new Map<string, number>();
+  for (let i = 0; i < sp.count; i++) {
+    byPos.set(key(sp, i), i);
+    sp.setXYZ(i, sp.getX(i) + off[i * 3]!, sp.getY(i) + off[i * 3 + 1]!, sp.getZ(i) + off[i * 3 + 2]!);
+  }
+  surface.computeVertexNormals();
+  // The rim is pairs (outer edge vertex, inner edge vertex): both follow the outer vertex's offset.
+  const rim = shell.rim.clone();
+  const rp = rim.attributes.position!;
+  for (let t = 0; t + 1 < rp.count; t += 2) {
+    const j = byPos.get(key(shell.rim.attributes.position!, t));
+    if (j === undefined) continue;
+    for (const r of [t, t + 1]) rp.setXYZ(r, rp.getX(r) + off[j * 3]!, rp.getY(r) + off[j * 3 + 1]!, rp.getZ(r) + off[j * 3 + 2]!);
+  }
+  rim.computeVertexNormals();
+  return [surface, rim];
+}
+
+/** The clearance offset at the shell vertex nearest `p` (shell mesh space). */
+function offsetAt(geo: THREE.BufferGeometry, off: Float32Array, p: THREE.Vector3): THREE.Vector3 {
+  const best = nearestVertex(geo, p);
+  return new THREE.Vector3(off[best * 3], off[best * 3 + 1], off[best * 3 + 2]);
+}
+
+function nearestVertex(geo: THREE.BufferGeometry, p: THREE.Vector3): number {
+  const pos = geo.attributes.position!;
+  let best = 0;
+  let bd = Infinity;
+  for (let i = 0; i < pos.count; i++) {
+    const d = (pos.getX(i) - p.x) ** 2 + (pos.getY(i) - p.y) ** 2 + (pos.getZ(i) - p.z) ** 2;
+    if (d < bd) {
+      bd = d;
+      best = i;
+    }
+  }
+  return best;
+}
+
+
+/** Label a worn or held piece for the fit report (src/dev/fitMetrics.ts). */
+function tagFit<T extends THREE.Object3D>(o: T, label: string): T {
+  o.userData.fit = label;
+  return o;
+}
+
 const _fw = new THREE.Vector3();
 const _fm = new THREE.Vector3();
 const _fa = new THREE.Vector3();
@@ -1818,6 +2061,23 @@ const _pq = new THREE.Quaternion();
 const _rq = new THREE.Quaternion();
 const _up = new THREE.Vector3(0, 1, 0);
 /** Rotate a bone about the world up axis (keeps the rest of its pose), then refresh its subtree. */
+/** Rotate a bone about a world-space axis (keeps the rest of its pose), then refresh its subtree. */
+function turnBone(bone: THREE.Bone, axis: THREE.Vector3, angle: number): void {
+  const parent = bone.parent!;
+  parent.getWorldQuaternion(_pq);
+  _rq.setFromAxisAngle(axis, angle);
+  bone.quaternion.premultiply(_pq).premultiply(_rq).premultiply(_pq.invert());
+  bone.updateMatrixWorld(true);
+}
+
+const _cw = new THREE.Vector3();
+const _cf = new THREE.Vector3();
+const _ca = new THREE.Vector3();
+const _cp = new THREE.Vector3();
+const _cn = new THREE.Vector3();
+const _ct = new THREE.Vector3();
+const _ck = new THREE.Vector3();
+
 function yawBone(bone: THREE.Bone, angle: number): void {
   const parent = bone.parent!;
   parent.getWorldQuaternion(_pq);
