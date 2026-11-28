@@ -253,3 +253,10 @@ greyscaled for tinting, resized; geometry unchanged):
     character sheet (front view projected onto it, tone-matched, makeup / brows / lips from the sheet). Higgsfield Terms of Service 4.4 grant
     commercial use of outputs; no real-person likeness. Source stays local (tools/assets/mpfb-pilot/refs/ai/3d,
     not shipped); tools/assets/hero/hero_bust.py, hero_project.py, hero_pack.mjs.
+
+  bodies/rb_military_m01.glb, rb_military_f01.glb, rb_police_m02.glb — Microsoft Rocketbox avatars Military_Male_01,
+    Military_Female_01 and Police_Male_02 (Copyright (c) 2020 Microsoft, MIT License: bodies/LICENSE-rocketbox.txt;
+    https://github.com/microsoft/Microsoft-Rocketbox, Assets/Avatars/Professions, fetched 2026-11-28; MIT accepted by
+    the owner 2026-11-28 as a licence equivalent to CC-BY). Converted by tools/assets/rocketbox/convert.mjs: FBX to
+    glTF, the textures wired by material name, colour maps to 1024 and normal maps to 512 (WebP), specular maps
+    dropped, meshopt; skeleton (3ds Max Biped) kept, rebound at load.

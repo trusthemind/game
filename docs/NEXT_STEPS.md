@@ -102,11 +102,13 @@ Vercel and run a gentle load test against production (`docs/loadtest.md`).
 `tools/assets/rocketbox/convert.mjs` turns a [Microsoft Rocketbox](https://github.com/microsoft/Microsoft-Rocketbox)
 avatar (FBX + TGA, 3ds Max Biped) into a body GLB (11–15k triangles, 0.8–1.3 MB); `rebind.ts` maps the Biped
 joints; `look.model` (CharacterView.mountModel) wears it whole, own head and clothes, on our skeleton and
-animations. Try: `#charlab?view=shapes&sex=m&presets=average&armor=0&model=rb_military_m01&gun=ak74m` after
-converting into `apps/web/public/models/bodies/` (not committed yet). **Owner decision needed**: the asset rule
-(`art-asset-intake`) allows CC0 / CC-BY only; Rocketbox is MIT (attribution, commercial use allowed). Then: pick the
-models (71 professions: military, police, SWAT, medics…; 40 civilians), join their meshes (13 → ~5 draw calls),
-NPC looks use them.
+animations. In the repo since 2026-11-28 (the owner accepted MIT): `rb_military_m01`, `rb_military_f01`,
+`rb_police_m02` (`bodies/LICENSE-rocketbox.txt`, CREDITS). Try:
+`#charlab?view=shapes&sex=m&presets=average&armor=0&model=rb_military_m01&gun=ak74m`. Left:
+- The `art-asset-intake` skill still lists only CC0 / CC-BY: the owner should add MIT / Apache-2.0 there (a session
+  may not edit the rules itself).
+- Join each model's meshes (13 → ~5 draw calls; `docs/PERF_CHARACTERS.md` step 1).
+- Pick more models (71 professions: military, police, SWAT, medics…; 40 civilians) and give NPC looks a `model`.
 
 ## 8. Character performance system
 
