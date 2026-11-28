@@ -51,10 +51,14 @@ joints with fingers): SAM 3D Body on the same sheet gives MHR's LOD 1 mesh in he
 `tools/assets/hero/mhr_skin.py` + `mhr_skin_glb.mjs` fit it onto the Tripo mesh (per-bone ICP, about 1 cm) and carry
 MHR's weights across. Grips and the fist curl now bend her fingers. Left for the body:
 - Tripo fused the fingers (a mitt with finger shapes), so a curled hand stretches the webbing (hand edge stretch p95
-  ~53 % aiming). Regenerate the sheet with spread fingers (~2 credits) and Tripo again (~18), rerun the two scripts.
-- Edge stretch p95 vs the old auto-rig (idle / aim / run / crouch): 20 / 30 / 29 / 51 % vs 17 / 23 / 30 / 46 %, mostly
-  chest and shoulders (`spine_03`, `upperarm_*`). MHR's weights expect its pose correctives, which we don't apply;
-  try blending its shoulder weights with the old rig's, or MHR's LOD 0 for the sampling.
+  ~53 % aiming). Regenerate the sheet with spread fingers (~2 credits) and Tripo again (~18), rerun `mhr_skin.py`, `mhr_blend.py 1 0.5`, `mhr_skin_glb.mjs`, `hero_body_pack.mjs`.
+- Weights: MHR's alone stretched the chest and shoulders more than the old auto-rig (MHR expects its pose
+  correctives), so `tools/assets/hero/mhr_blend.py` mixes the auto-rig's back in (all of it on the chest, neck,
+  shoulders and upper arms, half elsewhere, none on the hands). Edge stretch p95 idle / aim / run: 17 / 31 / 24 %
+  (MHR alone 20 / 32 / 31, auto-rig 17 / 24 / 29, our own MPFB body 17 / 28 / 21). What is left over the auto-rig
+  when aiming is the left hand and forearm: the mitt curling (above). The shoulders are at our body's level as a
+  whole, but more of their edges stretch (15 % of them over 25 % vs 10 % on ours): next lever is a shoulder
+  corrective or dual-quaternion skinning, not other weights.
 - A thin dark edge where the hair ends on the collar.
 - Equipped clothing is ignored on her (her outfit is baked); armour, helmets and packs go on top: measure them
   on her (fit report, item 5).

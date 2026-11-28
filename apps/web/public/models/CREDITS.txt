@@ -239,7 +239,8 @@ greyscaled for tinting, resized; geometry unchanged):
     MHR, Momentum Human Rig (https://github.com/facebookresearch/MHR, Apache License 2.0, Copyright Meta Platforms,
     Inc.): MHR's LOD 1 skeleton and weights, posed and shaped by SAM 3D Body (Higgsfield sam_3_3d_body, 2026-11-28,
     job c884cacb) on the same sheet, fitted onto the Tripo mesh and folded into Mixamo-named joints
-    (tools/assets/hero/mhr_skin.py, mhr_skin_glb.mjs). Head / neck / loose hair cut away for the hero head, textures
+    (tools/assets/hero/mhr_skin.py, mhr_skin_glb.mjs), blended with the weights of a Higgsfield 3D Rigging auto-rig
+    (Meshy, job 50577cc2) on the chest, shoulders and body (mhr_blend.py; hands and fingers MHR's). Head / neck / loose hair cut away for the hero head, textures
     to WebP. Higgsfield Terms of Service 4.4 grant commercial use of outputs; no real-person likeness.
     tools/assets/hero/hero_body.mjs, hero_body_pack.mjs; sources stay local (tools/assets/mpfb-pilot/refs/ai, not
     shipped).

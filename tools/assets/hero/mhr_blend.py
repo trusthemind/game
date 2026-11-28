@@ -6,6 +6,9 @@ lacks. So each vertex takes a share of the auto-rig's weights: `chest` on the ch
 `rest` elsewhere, none on the hands (the share follows MHR's own weights, so it fades smoothly at the borders).
 
     python3 -I mhr_blend.py <mhr.json> <auto-rigged glb> <chest> <rest> <out.json>
+
+Shipped for Elin: chest 1, rest 0.5 (edge stretch p95 idle / aim / run 17 / 31 / 24 %, MHR alone 20 / 32 / 31; tried
+0/0, 1/0, 1/0.5, 1/1, 0.5/0.5).
 """
 
 import base64
