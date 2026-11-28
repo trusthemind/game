@@ -67,8 +67,9 @@ export interface PlayerLook {
 }
 
 /** Hand-finished heads a player can wear instead of the generated one (web: render/heroHead.ts). */
-export const HERO_HEADS: Record<string, { sex: 'm' | 'f'; label: string }> = {
-  elin: { sex: 'f', label: 'Elin' },
+export const HERO_HEADS: Record<string, { sex: 'm' | 'f'; label: string; skin: number }> = {
+  // skin: the median of the face texture over cheeks and forehead (sRGB), so the body matches the face.
+  elin: { sex: 'f', label: 'Elin', skin: 0xa08976 },
 };
 
 export const DEFAULT_LOOK: PlayerLook = { sex: 'm', skin: 0xe3b08e, hair: 'short', hairColor: 0x3a281b, beard: 'full', shape: 'average' };

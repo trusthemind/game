@@ -1941,6 +1941,9 @@ export class CharacterView {
     private u: WorldUniforms,
     private shadows: boolean,
   ) {
+    // A hero head brings its own face and skin: the body takes the face's tone, no identity tint.
+    const hero = look.hero ? HERO_HEADS[look.hero] : undefined;
+    if (hero && hero.sex === look.sex) look = this.look = { ...look, skin: hero.skin, faceId: undefined };
     // Modelled humans (faces, eyes, real hair) when the pack is present; the mannequin otherwise.
     const human = cloneHuman(lib, look.sex);
     this.human = human;
@@ -2234,9 +2237,14 @@ export class CharacterView {
         const marks = bust.userData.hero as { eye: number; top: number };
         const k = THREE.MathUtils.clamp((hb.max.y - eyeY + HERO_HAIR_LIFT) / (marks.top - marks.eye), 0.8, 1.2);
         const c = hb.getCenter(new THREE.Vector3());
-        bust.quaternion.copy(this.root.getWorldQuaternion(new THREE.Quaternion()));
-        bust.scale.setScalar(k);
-        bust.position.set(c.x, eyeY - marks.eye * k, c.z);
+        // Wanted in world space, then expressed in the head bone's (the model is scaled and the root turned).
+        const world = new THREE.Matrix4().compose(
+          new THREE.Vector3(c.x, eyeY - marks.eye * k, c.z),
+          this.root.getWorldQuaternion(new THREE.Quaternion()),
+          new THREE.Vector3(k, k, k),
+        );
+        const head = sk.bones[headIdx]!;
+        new THREE.Matrix4().copy(head.matrixWorld).invert().multiply(world).decompose(bust.position, bust.quaternion, bust.scale);
         if (HERO_DEBUG) console.info(`[hero] ${id} scale ${k.toFixed(3)}, eyes at ${eyeY.toFixed(3)} m, crown ${hb.max.y.toFixed(3)} m`);
         bust.traverse((o) => {
           const m = o as THREE.Mesh;
@@ -2245,9 +2253,7 @@ export class CharacterView {
           m.castShadow = this.shadows;
           m.frustumCulled = false;
         });
-        this.model.add(bust);
-        bust.updateMatrixWorld(true);
-        sk.bones[headIdx]!.attach(bust);
+        head.add(bust);
       });
       this.heroHead = bust;
     });

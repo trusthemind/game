@@ -39,10 +39,18 @@ All four bodies in `#charlab?view=shapes&presets=average,ai_athletic&armor=0&wea
 patch on the left knee, like a seam or fold in the baked skin. Find whether it is the skin bake, a UV seam or
 normals, and fix it. Also: the male `messy` hairstyle looks lumpy at that distance.
 
-## 4. Elin hero bust: decide its use
+## 4. Elin hero head: finish it
 
-`apps/web/public/models/hero/elin_bust.glb` (40k triangles) only shows in the dev view
-`#charlab?view=hero&id=elin`. Decide with the owner: main menu, character portrait, or keep it as a demo.
+Decided: the bust is worn as a *hero head* by the player (Customize → Face → Hero head; `look.hero = 'elin'`,
+female only), not fitted onto MPFB. Done: `apps/web/src/render/heroHead.ts`, `CharacterView.mountHero`
+(our head, neck, eyes, brows, hair hidden; the bust rides the head bone, eyes on our eyes; body skin takes the
+face's tone `HERO_HEADS.elin.skin`, measured from the face texture). Check in `#charlab?view=shapes&sex=f&hero=elin`.
+Left:
+- Hair is cut flat at the shoulder line (the cut that removes the bust's shoulders); a low top shows it, and a
+  little shoulder stub shows over a strap. Cut the shoulders by a mask on the texture (skin vs hair) instead.
+- The bust's eye mark (`hero_bust.py`, from nose/chin) sits ~1.2 cm above the real pupils: measure the pupils.
+- No facial animation (rigid head). Helmets seat by our measured head; check every helmet and hat on her.
+- The skin-tone picker does nothing while a hero head is on: say so in the Customize UI.
 
 ## 5. Port the gear fit report to the MPFB bodies
 
