@@ -129,6 +129,24 @@ for side, s in (('Left', 'l'), ('Right', 'r')):
 THUMB_ROLL = 35.0
 
 
+# The game skeleton's spine joints from the pelvis, as shares of the pelvis -> head-joint height: (up, forward)
+# (character.glb rest pose). fitToRest carries each joint onto ours and turns each bone to point the way ours does: MHR's
+# spine curves differently (lumbar back ~15 deg where ours leans forward ~8), so the chest was turned back and down,
+# the upper chest sunk 7 cm, the belly pushed out and the bust pointing down. On joints placed like ours the carry
+# only scales: the body keeps its own posture.
+SPINE_AT = {'Spine': (0.2052, 0.0529), 'Spine1': (0.394, 0.0762), 'Spine2': (0.6106, 0.0693), 'Neck': (0.8756, 0.0607)}
+
+
+def spine_to_game(names, J):
+    """Place the spine joints as the game skeleton has them, scaled to this body's pelvis -> head height."""
+    hips, head = J[names.index('Hips')], J[names.index('Head')]
+    L = head[1] - hips[1]
+    for n, (fy, fz) in SPINE_AT.items():
+        i = names.index(n)
+        J[i] = [J[i][0], hips[1] + fy * L, hips[2] + fz * L]
+    return J
+
+
 def thumb_roll(elbow, wrist, thumb):
     """Degrees from forward (+Z) to the thumb, about the forearm (elbow -> wrist), both seen across it."""
     ax = (wrist - elbow) / np.linalg.norm(wrist - elbow)
@@ -330,6 +348,7 @@ def main(adir, sam_path, tripo_path, out):
         PN = rodrigues(PN, ax, ang)
         for b in hand:
             J[b] = el + rodrigues((J[b] - el)[None], ax, np.array([turn]))[0]
+    J = spine_to_game(bn, J)
     np.savez(out, names=np.array([n for n, _, _ in BONES]), parents=np.array([-1 if p is None else p for p in pidx]),
              joints=J.astype(np.float32), J=top.astype(np.uint16), W=tw.astype(np.float32), sam=X.astype(np.float32))
     import base64

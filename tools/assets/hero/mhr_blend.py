@@ -26,11 +26,12 @@ from mhr_skin import glb, knn  # noqa: E402
 
 # The auto-rigger's joints (it numbers the spine from the top) -> mhr_skin.py's bones.
 RENAME = {'Spine02': 'Spine', 'Spine01': 'Spine1', 'Spine': 'Spine2', 'neck': 'Neck', 'head_end': 'Head', 'headfront': 'Head'}
-CHEST = {'Spine1', 'Spine2', 'Neck', 'LeftShoulder', 'RightShoulder', 'LeftArm', 'RightArm'}
+SHOULDERS = {'LeftShoulder', 'RightShoulder', 'LeftArm', 'RightArm'}
+TRUNK = {'Hips', 'Spine', 'Spine1', 'Spine2', 'Neck', 'Head'}
 
 
-def main(mhr_path, rigged_path, chest, rest, out, mesh_path=None):
-    chest, rest = float(chest), float(rest)
+def main(mhr_path, rigged_path, shoulders, trunk, rest, out, mesh_path=None):
+    shoulders, trunk, rest = float(shoulders), float(trunk), float(rest)
     rig = json.load(open(mhr_path))
     names = rig['names']
     nb = len(names)
@@ -58,8 +59,9 @@ def main(mhr_path, rigged_path, chest, rest, out, mesh_path=None):
     Wa /= np.maximum(Wa.sum(1, keepdims=True), 1e-9)
 
     hand = np.array(['Hand' in x for x in names])
-    fam = np.array([x in CHEST for x in names])
-    alpha = chest * Wm[:, fam].sum(1) + rest * Wm[:, ~hand & ~fam].sum(1)
+    sh = np.array([x in SHOULDERS for x in names])
+    tr = np.array([x in TRUNK for x in names])
+    alpha = shoulders * Wm[:, sh].sum(1) + trunk * Wm[:, tr].sum(1) + rest * Wm[:, ~hand & ~sh & ~tr].sum(1)
     Wb = (1 - alpha)[:, None] * Wm + alpha[:, None] * Wa
     top = np.argsort(-Wb, 1)[:, :4]
     tw = np.take_along_axis(Wb, top, 1)
@@ -67,8 +69,8 @@ def main(mhr_path, rigged_path, chest, rest, out, mesh_path=None):
     rig['J'] = base64.b64encode(top.astype('<u2').tobytes()).decode()
     rig['W'] = base64.b64encode(tw.astype('<f4').tobytes()).decode()
     json.dump(rig, open(out, 'w'))
-    print(f'{out}: chest {chest}, rest {rest}, mean share {alpha.mean():.2f}')
+    print(f'{out}: shoulders {shoulders}, trunk {trunk}, rest {rest}, mean share {alpha.mean():.2f}')
 
 
 if __name__ == '__main__':
-    main(*sys.argv[1:7])
+    main(*sys.argv[1:8])
