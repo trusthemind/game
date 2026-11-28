@@ -137,7 +137,8 @@ export function LookGrid() {
         views.push({ view, actor, head });
       }
       setTimeout(() => (w.__labReady = true), 2500);
-      raf = requestAnimationFrame(tick);
+      // (through a closure: tick is declared below, and this runs after the awaits above)
+      raf = requestAnimationFrame(() => tick());
     })();
 
     const hp = new THREE.Vector3();

@@ -59,7 +59,7 @@ export function loadAssetHair(): Promise<Map<string, THREE.Mesh>> {
         for (const [k, a] of Object.entries(mesh.geometry.attributes)) {
           const n = a.count * a.itemSize;
           const f = new Float32Array(n);
-          const src = (a as THREE.BufferAttribute).isInterleavedBufferAttribute ? null : (a as THREE.BufferAttribute).array;
+          const src = 'isInterleavedBufferAttribute' in a ? null : (a as THREE.BufferAttribute).array;
           if (src && !a.normalized) for (let i = 0; i < n; i++) f[i] = src[i]!;
           else if (src && a.normalized) {
             // (as three's denormalize: signed types clamp at -1)
