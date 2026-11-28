@@ -28,6 +28,7 @@ import {
   type HeadFit,
 } from './gearFit';
 import { attachSkinned, cloneHuman, pelvisRetarget, type HumanParts } from './human';
+import { HERO_HEADS, loadHeroHead } from './heroHead';
 import { clearShapedGeometries, trimShapedGeometries, heightFactor, restPoints, shapeKey, shapeMesh, ShapeField, withNeutral, type BodyShape, type FaceShape } from './bodyShape';
 import { clearFittedGeometries, fitToRest, gltfMeshNames } from './rebind';
 import { beardGeometry, buildUnderlay, disposeHairGen, hairGenMaterial, hairGeometry as proceduralHair, hairUnderlay, UNDERLAY_GLSL, type HeadClip } from './hairGen';
@@ -98,6 +99,8 @@ export interface Appearance {
   face?: FaceShape;
   /** Face identity (engine identity.ts): a blend of up to three; unset / empty is the base face. MPFB bodies only. */
   faceId?: IdentityMix;
+  /** A hero head (heroHead.ts) worn in place of the body's own head, hair and eyes. MPFB bodies only. */
+  hero?: string;
 }
 export type Worn = KitPiece & { slot: ClothingSlot; id: string };
 
@@ -1272,7 +1275,9 @@ function humanBodyMaterial(
   // under a top, discarded: a see-through strip) a thin band of other regions across the forehead.
   // A coverall (clothing.full) is the trousers too.
   const legs = on('pants') || (clothed && !!top && !!getDef(top.id).clothing?.full);
-  const hide = [0, 0, on('top') ? 1 : 0, on('top') && !top?.short ? 1 : 0, legs ? 1 : 0, on('boots') ? 1 : 0, 0, 0, kitFor(a).some((k) => k.slot === 'hat' && k.underHelmet) && clothed ? 1 : 0];
+  // A hero head replaces the head and neck (Skin, Scalp) with its own.
+  const hero = !!a.hero && !!HERO_HEADS[a.hero];
+  const hide = [hero ? 1 : 0, 0, on('top') ? 1 : 0, on('top') && !top?.short ? 1 : 0, legs ? 1 : 0, on('boots') ? 1 : 0, 0, 0, hero || (kitFor(a).some((k) => k.slot === 'hat' && k.underHelmet) && clothed) ? 1 : 0];
   // Round the waist: where the garments really end (measureCover; filled in once they're fitted).
   const cover = coverFor(src, clothed ? kitKey(a) : '');
   // The scalp under the hair (hairGen.ts buildUnderlay; filled in when the hair is built).
@@ -1537,6 +1542,10 @@ function sculptEyeMat(src: THREE.MeshStandardMaterial, u: WorldUniforms): THREE.
   humanMatCache.set(key, m);
   return m;
 }
+
+/** How far a hero head's hair stands above our skull's crown, metres. */
+const HERO_HAIR_LIFT = 0.015;
+const HERO_DEBUG = typeof location !== 'undefined' && location.hash.includes('charlab');
 
 function worldMat(src: THREE.MeshStandardMaterial, u: WorldUniforms, tint: number | null): THREE.MeshStandardMaterial {
   const key = `${src.uuid}|w|${tint}`;
@@ -1983,6 +1992,7 @@ export class CharacterView {
       }
       // The `anatomy` group: skin like the body (its tone, shaped and skinned with it); drawn only with the
       // 'nude' setting where no clothing covers it (coverUnderwear).
+      if (look.hero && HERO_HEADS[look.hero]) this.mountHero(look.hero);
       for (const m of human.anatomy) {
         m.material = humanBodyMaterial(human.srcMaterial, look, u, false, false);
         m.castShadow = shadows;
@@ -2176,6 +2186,73 @@ export class CharacterView {
   }
   private disposed = false;
 
+  private heroHead: THREE.Object3D | null = null;
+
+  /**
+   * Put a hero head (heroHead.ts) on in place of our own: eyes, brows and lashes go (the body's head and neck
+   * are already not drawn, humanBodyMaterial), and the bust rides the head bone. Placed at rest, where the head
+   * is upright: its eyes on our eyes, scaled so eye-to-crown matches ours plus its hair, so the brow (where
+   * helmets seat, gearFit.ts) falls where ours is.
+   */
+  private mountHero(id: string): void {
+    const human = this.human;
+    if (!human) return;
+    for (const m of [human.eyes, human.brows, human.lashes]) if (m) m.visible = false;
+    void loadHeroHead(id).then((bust) => {
+      if (!bust || this.disposed || this.heroHead) return;
+      const body = human.body;
+      const sk = body.skeleton;
+      const headIdx = sk.bones.findIndex((b) => /^head$/i.test(b.name));
+      if (headIdx < 0) return;
+      this.atRest(() => {
+        const p = new THREE.Vector3();
+        // Our skull: the vertices the head bone moves most.
+        const hb = new THREE.Box3();
+        const si = body.geometry.attributes.skinIndex!;
+        const sw = body.geometry.attributes.skinWeight!;
+        for (let i = 0; i < body.geometry.attributes.position!.count; i++) {
+          let best = 0;
+          let bw = -1;
+          for (let k = 0; k < 4; k++) {
+            const w = sw.getComponent(i, k);
+            if (w > bw) {
+              bw = w;
+              best = si.getComponent(i, k);
+            }
+          }
+          if (best === headIdx) hb.expandByPoint(body.getVertexPosition(i, p).applyMatrix4(body.matrixWorld));
+        }
+        // Our eyes: the posed vertices' mean (a skinned mesh's bounding box is not where it is drawn).
+        let eyeY = hb.min.y + (hb.max.y - hb.min.y) * 0.55;
+        const eyes = human.eyes;
+        if (eyes) {
+          let sum = 0;
+          const n = eyes.geometry.attributes.position!.count;
+          for (let i = 0; i < n; i++) sum += eyes.getVertexPosition(i, p).applyMatrix4(eyes.matrixWorld).y;
+          if (n) eyeY = sum / n;
+        }
+        const marks = bust.userData.hero as { eye: number; top: number };
+        const k = THREE.MathUtils.clamp((hb.max.y - eyeY + HERO_HAIR_LIFT) / (marks.top - marks.eye), 0.8, 1.2);
+        const c = hb.getCenter(new THREE.Vector3());
+        bust.quaternion.copy(this.root.getWorldQuaternion(new THREE.Quaternion()));
+        bust.scale.setScalar(k);
+        bust.position.set(c.x, eyeY - marks.eye * k, c.z);
+        if (HERO_DEBUG) console.info(`[hero] ${id} scale ${k.toFixed(3)}, eyes at ${eyeY.toFixed(3)} m, crown ${hb.max.y.toFixed(3)} m`);
+        bust.traverse((o) => {
+          const m = o as THREE.Mesh;
+          if (!m.isMesh) return;
+          m.material = worldMat(m.material as THREE.MeshStandardMaterial, this.u, null);
+          m.castShadow = this.shadows;
+          m.frustumCulled = false;
+        });
+        this.model.add(bust);
+        bust.updateMatrixWorld(true);
+        sk.bones[headIdx]!.attach(bust);
+      });
+      this.heroHead = bust;
+    });
+  }
+
   private atRest(fn: () => void): void {
     const bones = this.human?.body.skeleton.bones;
     if (!bones || !this.restPose.length) return fn();
@@ -2252,6 +2329,8 @@ export class CharacterView {
   /** Hair, unless a raised hood covers it. */
   private buildHair(): void {
     const a = this.look;
+    // A hero head brings its own hair.
+    if (a.hero && HERO_HEADS[a.hero]) return;
     const human = this.human!;
     const color = a.zombie ? 0x3a3530 : a.hairColor;
     const glb = GLB_HAIR[a.sex][a.hair];
@@ -2526,7 +2605,7 @@ export class CharacterView {
     // Brows and a beard are under it too (they'd poke through the knit).
     if (this.human)
       this.model.traverse((o) => {
-        if ((o as THREE.Mesh).isMesh && /eyebrow|beard/i.test(o.name)) o.visible = !maskOn;
+        if ((o as THREE.Mesh).isMesh && /eyebrow|beard/i.test(o.name)) o.visible = !maskOn && !this.heroHead;
       });
     if (hat) {
       // A bandana is a band round the forehead; the rest cover the crown.

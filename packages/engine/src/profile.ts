@@ -62,7 +62,14 @@ export interface PlayerLook {
   /** Face identity (identity.ts): an id or a blend of up to three (MPFB bodies; the sliders tune on top). Optional
    * since v13 (older saves: unset, the base face). */
   faceId?: IdentitySpec;
+  /** A hero head (HERO_HEADS) worn in place of the body's own head and hair. Unset: our own head. */
+  hero?: string;
 }
+
+/** Hand-finished heads a player can wear instead of the generated one (web: render/heroHead.ts). */
+export const HERO_HEADS: Record<string, { sex: 'm' | 'f'; label: string }> = {
+  elin: { sex: 'f', label: 'Elin' },
+};
 
 export const DEFAULT_LOOK: PlayerLook = { sex: 'm', skin: 0xe3b08e, hair: 'short', hairColor: 0x3a281b, beard: 'full', shape: 'average' };
 
@@ -102,6 +109,7 @@ export function tidyLook(look: PlayerLook): PlayerLook {
   if (typeof look.hairColor !== 'number') look.hairColor = DEFAULT_LOOK.hairColor;
   look.beard = look.sex === 'f' ? 'none' : beardId(look.beard);
   if (look.beardColor !== undefined && (typeof look.beardColor !== 'number' || look.sex === 'f')) delete look.beardColor;
+  if (look.hero !== undefined && HERO_HEADS[look.hero]?.sex !== look.sex) delete look.hero;
   if (look.faceId !== undefined) {
     const mix = resolveIdentity(look.faceId, look.sex === 'f' ? 'f' : 'm');
     if (!mix.length) delete look.faceId;

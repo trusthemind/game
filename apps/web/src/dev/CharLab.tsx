@@ -278,6 +278,8 @@ function CharLabScene() {
           ...(q.get('skin') ? { skin: Number(q.get('skin')) } : {}),
           // `&hc=0xd9ccb0` hair colour
           ...(q.get('hc') ? { hairColor: Number(q.get('hc')) } : {}),
+          // `&hero=elin` a hero head (render/heroHead.ts)
+          ...(q.get('hero') ? { hero: q.get('hero')! } : {}),
         };
         // `&speed=1.4` walking, `&crouch=1` crouched.
         cast.push({ look, eq: [...wear, ...kit, ...(gun ? [`${gun}:primary`] : [])], active: gun ? 'primary' : 'melee', speed: +(q.get('speed') ?? 0), crouch: q.get('crouch') === '1' });
@@ -817,6 +819,8 @@ function CharLabScene() {
         });
       // Close-ups for checking gear: `__look(i, 'front'|'back'|'side'|'profile'|'q34'|'top', dist, y | boneName, dy)` (q34: a level three-quarter view) shows only
       // the i-th figure, aimed at a height or at a bone.
+      // (`__labViews[i].v`: the CharacterView, for measuring in the console / page.evaluate)
+      (window as unknown as { __labViews: unknown }).__labViews = views;
       (window as unknown as { __look: unknown }).__look = (i: number, mode: string, dist = 1.5, y: number | string = 1.3, dy = 0) => {
         views.forEach((l, j) => l.v.root.children.forEach((ch) => (ch.visible = j === i)));
         const v = views[i]!.v;

@@ -8,6 +8,7 @@ import {
   NEUTRAL_FACE,
   HAIR_PALETTE,
   hairStylesFor,
+  HERO_HEADS,
   HUMAN_LIMIT,
   humanFace,
   IDENTITIES,
@@ -25,6 +26,8 @@ import {
 import { SKIN_TONES } from '../../render/character';
 import { UBC_BODIES } from '../../render/assets';
 import { IDENTITIES_OFF } from '../../render/faceIdentity';
+
+const HERO_FOR_SEX = (sex: Sex) => Object.keys(HERO_HEADS).filter((id) => HERO_HEADS[id]!.sex === sex);
 import { useProfile } from '../../state/profileStore';
 import { cancelLookThumb, getLookThumb, lookThumbKey, lookThumbStale, lookThumbUrl, onLookThumb, trimLookThumbs, type LookThumbKind } from '../../render/lookThumbs';
 
@@ -463,6 +466,21 @@ export function LookEditor({ draft, tab, setTab, apply, preview, setSex, bodyBas
             />
           ))}
         </Group>}
+        {/* Hero heads (render/heroHead.ts): a hand-finished head and hair worn instead of ours; MPFB bodies. */}
+        {!UBC_BODIES && HERO_FOR_SEX(sex).length > 0 && (
+          <Group label="Hero head" chips>
+            {[null, ...HERO_FOR_SEX(sex)].map((id) => (
+              <Tile
+                key={id ?? 'own'}
+                chip="hero"
+                label={id ? HERO_HEADS[id]!.label : 'Own head'}
+                selected={(draft.hero ?? null) === id}
+                onPreview={pv({ hero: id ?? undefined })}
+                onPick={() => apply({ hero: id ?? undefined })}
+              />
+            ))}
+          </Group>
+        )}
         {mix.length > 0 && !NO_IDENTITIES && (
           <Group label="Mix in">
             {IDENTITIES[sex]

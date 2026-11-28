@@ -63,7 +63,7 @@ const BASE = `${import.meta.env.BASE_URL}models/`;
 /** Content hash of each model file (vite.config.ts), so a changed gear.glb is never served from an old cache. */
 declare const __MODEL_REV__: Record<string, string> | undefined;
 const REV: Record<string, string> = typeof __MODEL_REV__ === 'undefined' ? {} : __MODEL_REV__;
-const modelUrl = (file: string) => `${BASE}${file}${REV[file] ? `?v=${REV[file]}` : ''}`;
+export const modelUrl = (file: string) => `${BASE}${file}${REV[file] ? `?v=${REV[file]}` : ''}`;
 let pending: Promise<AssetLibrary> | null = null;
 let ready: AssetLibrary | null = null;
 
