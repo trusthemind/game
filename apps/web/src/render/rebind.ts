@@ -804,6 +804,29 @@ export function skinFromBody(meshes: THREE.SkinnedMesh[], bodyPts: THREE.Vector3
   const geo = (body.userData.neutralGeo as THREE.BufferGeometry | undefined) ?? body.geometry;
   const bi = geo.attributes.skinIndex!;
   const bw = geo.attributes.skinWeight!;
+  const bones = body.skeleton.bones;
+  const dominant = (si: THREE.BufferAttribute | THREE.InterleavedBufferAttribute, sw: typeof si, i: number) => {
+    let best = 0;
+    let w = -1;
+    for (let c = 0; c < 4; c++)
+      if (sw.getComponent(i, c) > w) {
+        w = sw.getComponent(i, c);
+        best = si.getComponent(i, c);
+      }
+    return best;
+  };
+  // A bone's family: itself, its parent and everything below it (a hand takes from its fingers, an upper arm
+  // from the clavicle and the forearm, never from the ribs it hangs beside).
+  const family = bones.map((b) => {
+    const set = new Set<number>([bones.indexOf(b)]);
+    if (b.parent && bones.includes(b.parent as THREE.Bone)) set.add(bones.indexOf(b.parent as THREE.Bone));
+    b.traverse((o) => {
+      const i = bones.indexOf(o as THREE.Bone);
+      if (i >= 0) set.add(i);
+    });
+    return set;
+  });
+  const bodyDom = bodyPts.map((_, i) => dominant(bi, bw, i));
   const CELL = 0.03;
   const key = (x: number, y: number, z: number) => `${x},${y},${z}`;
   const grid = new Map<string, number[]>();
@@ -813,16 +836,16 @@ export function skinFromBody(meshes: THREE.SkinnedMesh[], bodyPts: THREE.Vector3
     if (!c) grid.set(k, (c = []));
     c.push(i);
   });
-  const near = (p: THREE.Vector3, n: number): [number, number][] => {
+  const near = (p: THREE.Vector3, n: number, ok: Set<number>): [number, number][] => {
     const cx = Math.floor(p.x / CELL);
     const cy = Math.floor(p.y / CELL);
     const cz = Math.floor(p.z / CELL);
-    for (let r = 1; r <= 6; r++) {
+    for (let r = 1; r <= 5; r++) {
       const found: [number, number][] = [];
       for (let dx = -r; dx <= r; dx++)
         for (let dy = -r; dy <= r; dy++)
           for (let dz = -r; dz <= r; dz++)
-            for (const i of grid.get(key(cx + dx, cy + dy, cz + dz)) ?? []) found.push([i, bodyPts[i]!.distanceToSquared(p)]);
+            for (const i of grid.get(key(cx + dx, cy + dy, cz + dz)) ?? []) if (ok.has(bodyDom[i]!)) found.push([i, bodyPts[i]!.distanceToSquared(p)]);
       if (found.length >= n) return found.sort((a, b) => a[1] - b[1]).slice(0, n);
     }
     return [];
@@ -830,12 +853,23 @@ export function skinFromBody(meshes: THREE.SkinnedMesh[], bodyPts: THREE.Vector3
   const p = new THREE.Vector3();
   for (const m of meshes) {
     const pos = m.geometry.attributes.position!;
+    const oi = m.geometry.attributes.skinIndex!;
+    const ow = m.geometry.attributes.skinWeight!;
     const si = new Uint16Array(pos.count * 4);
     const sw = new Float32Array(pos.count * 4);
     for (let v = 0; v < pos.count; v++) {
       p.fromBufferAttribute(pos, v);
+      // Its part of the body by its own (carried) weights; the finer weights come from our body's same part.
+      const found = near(p, 4, family[dominant(oi, ow, v)]!);
+      if (!found.length) {
+        for (let c = 0; c < 4; c++) {
+          si[v * 4 + c] = oi.getComponent(v, c);
+          sw[v * 4 + c] = ow.getComponent(v, c);
+        }
+        continue;
+      }
       const acc = new Map<number, number>();
-      for (const [i, d2] of near(p, 4)) {
+      for (const [i, d2] of found) {
         const f = 1 / (Math.sqrt(d2) + 0.005);
         for (let c = 0; c < 4; c++) {
           const w = bw.getComponent(i, c);
@@ -843,12 +877,11 @@ export function skinFromBody(meshes: THREE.SkinnedMesh[], bodyPts: THREE.Vector3
         }
       }
       const top = [...acc].sort((a, b) => b[1] - a[1]).slice(0, 4);
-      const sum = top.reduce((s, [, w]) => s + w, 0) || 1;
+      const sum = top.reduce((t, [, w]) => t + w, 0) || 1;
       top.forEach(([b, w], c) => {
         si[v * 4 + c] = b;
         sw[v * 4 + c] = w / sum;
       });
-      if (!top.length) sw[v * 4] = 1;
     }
     m.geometry.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(si, 4));
     m.geometry.setAttribute('skinWeight', new THREE.Float32BufferAttribute(sw, 4));
