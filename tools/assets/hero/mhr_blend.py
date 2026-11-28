@@ -1,0 +1,62 @@
+"""Blend MHR weights (mhr_skin.py) with the auto-rig weights already on the same mesh, by region.
+
+MHR's weights are made for its pose correctives, which the game doesn't apply: plain linear skinning with them
+stretched the chest and shoulders more than the auto-rig (Meshy) did. Its hands and fingers are what the auto-rig
+lacks. So each vertex takes a share of the auto-rig's weights: `chest` on the chest, neck, shoulders and upper arms,
+`rest` elsewhere, none on the hands (the share follows MHR's own weights, so it fades smoothly at the borders).
+
+    python3 -I mhr_blend.py <mhr.json> <auto-rigged glb> <chest> <rest> <out.json>
+"""
+
+import base64
+import json
+import sys
+import os
+
+import numpy as np
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # python -I leaves the script's folder out
+from mhr_skin import glb  # noqa: E402
+
+# The auto-rigger's joints (it numbers the spine from the top) -> mhr_skin.py's bones.
+RENAME = {'Spine02': 'Spine', 'Spine01': 'Spine1', 'Spine': 'Spine2', 'neck': 'Neck', 'head_end': 'Head', 'headfront': 'Head'}
+CHEST = {'Spine1', 'Spine2', 'Neck', 'LeftShoulder', 'RightShoulder', 'LeftArm', 'RightArm'}
+
+
+def main(mhr_path, rigged_path, chest, rest, out):
+    chest, rest = float(chest), float(rest)
+    rig = json.load(open(mhr_path))
+    names = rig['names']
+    nb = len(names)
+    n = rig['count']
+    J = np.frombuffer(base64.b64decode(rig['J']), '<u2').reshape(n, 4)
+    W = np.frombuffer(base64.b64decode(rig['W']), '<f4').reshape(n, 4).astype(np.float64)
+    Wm = np.zeros((n, nb))
+    np.add.at(Wm, (np.arange(n)[:, None].repeat(4, 1), J), W)
+
+    j, acc = glb(rigged_path)
+    prim = j['meshes'][0]['primitives'][0]
+    MJ = acc(prim['attributes']['JOINTS_0']).astype(np.int64)
+    MW = acc(prim['attributes']['WEIGHTS_0'])
+    assert len(MJ) == n, (len(MJ), n)
+    joints = [j['nodes'][k]['name'] for k in j['skins'][0]['joints']]
+    to = np.array([names.index(RENAME.get(x, x)) for x in joints])
+    Wa = np.zeros((n, nb))
+    np.add.at(Wa, (np.arange(n)[:, None].repeat(4, 1), to[MJ]), MW)
+    Wa /= np.maximum(Wa.sum(1, keepdims=True), 1e-9)
+
+    hand = np.array(['Hand' in x for x in names])
+    fam = np.array([x in CHEST for x in names])
+    alpha = chest * Wm[:, fam].sum(1) + rest * Wm[:, ~hand & ~fam].sum(1)
+    Wb = (1 - alpha)[:, None] * Wm + alpha[:, None] * Wa
+    top = np.argsort(-Wb, 1)[:, :4]
+    tw = np.take_along_axis(Wb, top, 1)
+    tw /= tw.sum(1, keepdims=True)
+    rig['J'] = base64.b64encode(top.astype('<u2').tobytes()).decode()
+    rig['W'] = base64.b64encode(tw.astype('<f4').tobytes()).decode()
+    json.dump(rig, open(out, 'w'))
+    print(f'{out}: chest {chest}, rest {rest}, mean share {alpha.mean():.2f}')
+
+
+if __name__ == '__main__':
+    main(*sys.argv[1:6])
