@@ -102,6 +102,18 @@ for (const s of ['l', 'r'] as const) {
   });
 }
 
+// 3ds Max Biped (Microsoft Rocketbox: Bip01_*, prefix stripped by `clean`). Spine / Spine1 / Spine2 / Neck / Head,
+// L_Clavicle, L_Hand, L_Thigh, L_Calf, L_Foot and L_Forearm are already mapped above. Fingers: 0 thumb, 1 index,
+// 2 middle, 3 ring, 4 pinky; Finger<n>, Finger<n>1, Finger<n>2 the three bones.
+Object.assign(MAP, { Pelvis: 'pelvis' });
+for (const s of ['l', 'r'] as const) {
+  const S = s.toUpperCase();
+  Object.assign(MAP, { [`${S}_UpperArm`]: `upperarm_${s}`, [`${S}_Toe0`]: `ball_${s}` });
+  ['thumb', 'index', 'middle', 'ring', 'pinky'].forEach((f, n) =>
+    Object.assign(MAP, { [`${S}_Finger${n}`]: `${f}_01_${s}`, [`${S}_Finger${n}1`]: `${f}_02_${s}`, [`${S}_Finger${n}2`]: `${f}_03_${s}` }),
+  );
+}
+
 /** Child each of our bones should point at when the pose is matched (direction only). */
 const AIM: Record<string, string> = {
   pelvis: 'spine_01',
@@ -139,6 +151,7 @@ const clean = (name: string) =>
   name
     .replace(/^mixamorig[:_]?/, '')
     .replace(/^CC_Base_/, '')
+    .replace(/^Bip\d+[_ ]/, '')
     // HumanIK (Character3_Hips …) and Blender's metarig (spine003_Metarig: three.js drops the dots).
     .replace(/^Character\d+_/, '')
     .replace(/_Metarig$/, '')
@@ -165,6 +178,7 @@ export function fitToRest(
   cacheKey: string,
   stiff = false,
   clear = 0,
+  ownHead = false,
 ): THREE.SkinnedMesh[] {
   if (pose) {
     const mx = new THREE.AnimationMixer(src);
@@ -249,7 +263,8 @@ export function fitToRest(
   // neck), so what's on it (a balaclava, a cap) goes from the source head's box onto ours, its eye holes over our
   // eyes. The jaw and neck below stay with the neck's carry.
   const hi = bones.findIndex((b) => b.name === 'Head');
-  const srcHead = hi >= 0 ? sourceHeadBox(src, skinned, T) : null;
+  // (A whole character's own head is carried by its joints like the rest: `ownHead`.)
+  const srcHead = hi >= 0 && !ownHead ? sourceHeadBox(src, skinned, T) : null;
   const ourHead = hi >= 0 ? ourHeadBox(model, bones, hi, toModel) : null;
   if (srcHead && ourHead) {
     const cs = srcHead.getCenter(new THREE.Vector3());

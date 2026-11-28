@@ -280,6 +280,7 @@ function CharLabScene() {
           ...(q.get('hc') ? { hairColor: Number(q.get('hc')) } : {}),
           // `&hero=elin` a hero head (render/heroHead.ts)
           ...(q.get('hero') ? { hero: q.get('hero')! } : {}),
+          ...(q.get('model') ? { model: q.get('model')! } : {}),
         };
         // `&speed=1.4` walking, `&crouch=1` crouched.
         cast.push({ look, eq: [...wear, ...kit, ...(gun ? [`${gun}:primary`] : [])], active: gun ? 'primary' : 'melee', speed: +(q.get('speed') ?? 0), crouch: q.get('crouch') === '1' });
@@ -809,7 +810,19 @@ function CharLabScene() {
         const t0 = performance.now();
         for (let i = 0; i < n; i++) frame();
         const ms = (performance.now() - t0) / n;
-        return { ms: +ms.toFixed(2), tris: renderer.info.render.triangles, calls: renderer.info.render.calls, chars: views.length };
+        // Textures in use and their GPU memory (RGBA8 with mips: what WebP or JPEG unpack to).
+        const seen = new Set<THREE.Texture>();
+        scene.traverse((o) => {
+          const ms = (o as THREE.Mesh).material;
+          for (const m of ms ? (Array.isArray(ms) ? ms : [ms]) : [])
+            for (const v of Object.values(m)) if ((v as THREE.Texture)?.isTexture) seen.add(v as THREE.Texture);
+        });
+        let texMB = 0;
+        for (const t of seen) {
+          const im = t.image as { width?: number; height?: number } | undefined;
+          if (im?.width && im.height) texMB += (im.width * im.height * 4 * 1.33) / 2 ** 20;
+        }
+        return { ms: +ms.toFixed(2), tris: renderer.info.render.triangles, calls: renderer.info.render.calls, chars: views.length, textures: seen.size, texMB: Math.round(texMB), geometries: renderer.info.memory.geometries, programs: renderer.info.programs?.length ?? 0 };
       };
       // `__visor(true)` lowers every helmet's faceplate, `__visor(false)` raises them (they swing on the next frames).
       (window as unknown as { __visor: unknown }).__visor = (down: boolean) =>

@@ -63,6 +63,8 @@ export type Hat = 'beanie' | 'cap' | 'ushanka' | 'bandana';
 
 export interface Appearance {
   sex: 'm' | 'f';
+  /** A whole character model (bodies/<id>.glb: its own head, hair and clothes) worn instead of ours. */
+  model?: string;
   skin: number;
   hair: HairStyle;
   hairColor: number;
@@ -1277,7 +1279,7 @@ function humanBodyMaterial(
   const legs = on('pants') || (clothed && !!top && !!getDef(top.id).clothing?.full);
   // A hero head replaces the head and neck (Skin, Scalp) with its own; a hero body replaces all of ours.
   const hero = !!a.hero && !!HERO_HEADS[a.hero];
-  const heroBody = hero && !!HERO_HEADS[a.hero!]!.body;
+  const heroBody = !!a.model || (hero && !!HERO_HEADS[a.hero!]!.body);
   const hide = heroBody ? [1, 1, 1, 1, 1, 1, 1, 1, 1] : [hero ? 1 : 0, 0, on('top') ? 1 : 0, on('top') && !top?.short ? 1 : 0, legs ? 1 : 0, on('boots') ? 1 : 0, 0, 0, hero || (kitFor(a).some((k) => k.slot === 'hat' && k.underHelmet) && clothed) ? 1 : 0];
   // Round the waist: where the garments really end (measureCover; filled in once they're fitted).
   const cover = coverFor(src, clothed ? kitKey(a) : '');
@@ -1951,6 +1953,8 @@ export class CharacterView {
     const hero = look.hero ? HERO_HEADS[look.hero] : undefined;
     // With its own body it wears that body's clothes, not a kit.
     if (hero && hero.sex === look.sex) look = this.look = { ...look, skin: hero.skin, faceId: undefined, ...(hero.body ? { kit: [] } : {}) };
+    // A whole model wears its own clothes too.
+    if (look.model) look = this.look = { ...look, kit: [] };
     // Modelled humans (faces, eyes, real hair) when the pack is present; the mannequin otherwise.
     const human = cloneHuman(lib, look.sex);
     this.human = human;
@@ -2002,7 +2006,8 @@ export class CharacterView {
       }
       // The `anatomy` group: skin like the body (its tone, shaped and skinned with it); drawn only with the
       // 'nude' setting where no clothing covers it (coverUnderwear).
-      if (look.hero && HERO_HEADS[look.hero]) {
+      if (look.model) this.mountModel(look.model);
+      else if (look.hero && HERO_HEADS[look.hero]) {
         this.mountHero(look.hero);
         const hb = HERO_HEADS[look.hero]!.body;
         if (hb) this.mountHeroBody(hb);
@@ -2174,7 +2179,7 @@ export class CharacterView {
     const pants = kit.some((k) => k.slot === 'pants' || (k.slot === 'top' && !!getDef(k.id).clothing?.full));
     const nude = nudity() === 'nude';
     // A hero body is clothed in its own model: nothing of ours shows.
-    const heroBody = !!this.look.hero && !!HERO_HEADS[this.look.hero]?.body;
+    const heroBody = !!this.look.model || (!!this.look.hero && !!HERO_HEADS[this.look.hero]?.body);
     const bare = (m: THREE.Object3D) => !heroBody && !(m.userData.covers === 'top' ? top : pants);
     for (const m of human.underwear) m.visible = bare(m) && !nude;
     for (const m of human.anatomy) m.visible = bare(m) && nude;
@@ -2244,6 +2249,32 @@ export class CharacterView {
    * is upright: its eyes on our eyes, scaled so eye-to-crown matches ours plus its hair, so the brow (where
    * helmets seat, gearFit.ts) falls where ours is.
    */
+  /**
+   * A whole character model (Microsoft Rocketbox and the like: tools/assets/rocketbox/convert.mjs) worn instead of
+   * our body and head, carried onto our skeleton like clothing (fitToRest), its head by its joints (not refitted to
+   * our skull as a hat would be). Our body, eyes, brows and lashes are hidden.
+   */
+  private mountModel(id: string): void {
+    const human = this.human;
+    if (!human) return;
+    for (const m of [human.eyes, human.brows, human.lashes]) if (m) m.visible = false;
+    void loadBodies(this.lib, [id]).then(() => {
+      const g = this.lib.bodies.get(id);
+      if (!g || this.disposed) return;
+      this.atRest(() =>
+        withNeutral([human.body], () => {
+          const meshes = fitToRest(g.scene, gltfMeshNames(g as never), g.animations[0], this.model, human.body.skeleton.bones, (m) => clothMat(m as THREE.MeshStandardMaterial, this.u), () => true, `${id}|model|${this.look.sex}`, false, 0, true);
+          for (const m of meshes) {
+            m.castShadow = this.shadows;
+            m.frustumCulled = false;
+            this.outfitMeshes.push(m);
+          }
+        }),
+      );
+      this.gearKey = '';
+    });
+  }
+
   private mountHero(id: string): void {
     const human = this.human;
     if (!human) return;
@@ -2382,8 +2413,8 @@ export class CharacterView {
   /** Hair, unless a raised hood covers it. */
   private buildHair(): void {
     const a = this.look;
-    // A hero head brings its own hair.
-    if (a.hero && HERO_HEADS[a.hero]) return;
+    // A hero head or a whole model brings its own hair.
+    if (a.model || (a.hero && HERO_HEADS[a.hero])) return;
     const human = this.human!;
     const color = a.zombie ? 0x3a3530 : a.hairColor;
     const glb = GLB_HAIR[a.sex][a.hair];
@@ -2459,7 +2490,7 @@ export class CharacterView {
   private redress(eq: Equipment): void {
     if (!this.look.clothed || !this.human) return;
     // A hero body wears its own clothes: equipped clothing doesn't go on it.
-    if (this.look.hero && HERO_HEADS[this.look.hero]?.body) return;
+    if (this.look.model || (this.look.hero && HERO_HEADS[this.look.hero]?.body)) return;
     const next = wearClothes(this.look, eq);
     if (clothesKey(next) === clothesKey(this.look)) return;
     const missing = lookBodies(next).filter((b) => !bodySettled(this.lib, b));
@@ -2660,7 +2691,7 @@ export class CharacterView {
     // Brows and a beard are under it too (they'd poke through the knit).
     if (this.human)
       this.model.traverse((o) => {
-        if ((o as THREE.Mesh).isMesh && /eyebrow|beard/i.test(o.name)) o.visible = !maskOn && !this.heroHead;
+        if ((o as THREE.Mesh).isMesh && /eyebrow|beard/i.test(o.name)) o.visible = !maskOn && !this.heroHead && !this.look.model;
       });
     if (hat) {
       // A bandana is a band round the forehead; the rest cover the crown.

@@ -96,3 +96,19 @@ Ready to deploy (`server/Dockerfile` brings its own MongoDB; steps in `README.md
 no session has had Railway access. Either run it from the owner's machine (`claude remote-control` in the repo,
 Railway CLI logged in there), or add `RAILWAY_TOKEN` to the cloud environment. Then set `VITE_API_URL` in
 Vercel and run a gentle load test against production (`docs/loadtest.md`).
+
+## 7. Rocketbox bodies (Microsoft, MIT)
+
+`tools/assets/rocketbox/convert.mjs` turns a [Microsoft Rocketbox](https://github.com/microsoft/Microsoft-Rocketbox)
+avatar (FBX + TGA, 3ds Max Biped) into a body GLB (11–15k triangles, 0.8–1.3 MB); `rebind.ts` maps the Biped
+joints; `look.model` (CharacterView.mountModel) wears it whole, own head and clothes, on our skeleton and
+animations. Try: `#charlab?view=shapes&sex=m&presets=average&armor=0&model=rb_military_m01&gun=ak74m` after
+converting into `apps/web/public/models/bodies/` (not committed yet). **Owner decision needed**: the asset rule
+(`art-asset-intake`) allows CC0 / CC-BY only; Rocketbox is MIT (attribution, commercial use allowed). Then: pick the
+models (71 professions: military, police, SWAT, medics…; 40 civilians), join their meshes (13 → ~5 draw calls),
+NPC looks use them.
+
+## 8. Character performance system
+
+Budgets, measurements and the plan: `docs/PERF_CHARACTERS.md` (budget checker, shared packing, LODs, animation
+and shadow LOD, KTX2, texture tiers, model cap per raid).
