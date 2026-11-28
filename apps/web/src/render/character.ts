@@ -1275,9 +1275,10 @@ function humanBodyMaterial(
   // under a top, discarded: a see-through strip) a thin band of other regions across the forehead.
   // A coverall (clothing.full) is the trousers too.
   const legs = on('pants') || (clothed && !!top && !!getDef(top.id).clothing?.full);
-  // A hero head replaces the head and neck (Skin, Scalp) with its own.
+  // A hero head replaces the head and neck (Skin, Scalp) with its own; a hero body replaces all of ours.
   const hero = !!a.hero && !!HERO_HEADS[a.hero];
-  const hide = [hero ? 1 : 0, 0, on('top') ? 1 : 0, on('top') && !top?.short ? 1 : 0, legs ? 1 : 0, on('boots') ? 1 : 0, 0, 0, hero || (kitFor(a).some((k) => k.slot === 'hat' && k.underHelmet) && clothed) ? 1 : 0];
+  const heroBody = hero && !!HERO_HEADS[a.hero!]!.body;
+  const hide = heroBody ? [1, 1, 1, 1, 1, 1, 1, 1, 1] : [hero ? 1 : 0, 0, on('top') ? 1 : 0, on('top') && !top?.short ? 1 : 0, legs ? 1 : 0, on('boots') ? 1 : 0, 0, 0, hero || (kitFor(a).some((k) => k.slot === 'hat' && k.underHelmet) && clothed) ? 1 : 0];
   // Round the waist: where the garments really end (measureCover; filled in once they're fitted).
   const cover = coverFor(src, clothed ? kitKey(a) : '');
   // The scalp under the hair (hairGen.ts buildUnderlay; filled in when the hair is built).
@@ -1943,7 +1944,8 @@ export class CharacterView {
   ) {
     // A hero head brings its own face and skin: the body takes the face's tone, no identity tint.
     const hero = look.hero ? HERO_HEADS[look.hero] : undefined;
-    if (hero && hero.sex === look.sex) look = this.look = { ...look, skin: hero.skin, faceId: undefined };
+    // With its own body it wears that body's clothes, not a kit.
+    if (hero && hero.sex === look.sex) look = this.look = { ...look, skin: hero.skin, faceId: undefined, ...(hero.body ? { kit: [] } : {}) };
     // Modelled humans (faces, eyes, real hair) when the pack is present; the mannequin otherwise.
     const human = cloneHuman(lib, look.sex);
     this.human = human;
@@ -1995,7 +1997,11 @@ export class CharacterView {
       }
       // The `anatomy` group: skin like the body (its tone, shaped and skinned with it); drawn only with the
       // 'nude' setting where no clothing covers it (coverUnderwear).
-      if (look.hero && HERO_HEADS[look.hero]) this.mountHero(look.hero);
+      if (look.hero && HERO_HEADS[look.hero]) {
+        this.mountHero(look.hero);
+        const hb = HERO_HEADS[look.hero]!.body;
+        if (hb) this.mountHeroBody(hb);
+      }
       for (const m of human.anatomy) {
         m.material = humanBodyMaterial(human.srcMaterial, look, u, false, false);
         m.castShadow = shadows;
@@ -2162,7 +2168,9 @@ export class CharacterView {
     const top = kit.some((k) => k.slot === 'top');
     const pants = kit.some((k) => k.slot === 'pants' || (k.slot === 'top' && !!getDef(k.id).clothing?.full));
     const nude = nudity() === 'nude';
-    const bare = (m: THREE.Object3D) => !(m.userData.covers === 'top' ? top : pants);
+    // A hero body is clothed in its own model: nothing of ours shows.
+    const heroBody = !!this.look.hero && !!HERO_HEADS[this.look.hero]?.body;
+    const bare = (m: THREE.Object3D) => !heroBody && !(m.userData.covers === 'top' ? top : pants);
     for (const m of human.underwear) m.visible = bare(m) && !nude;
     for (const m of human.anatomy) m.visible = bare(m) && nude;
   }
@@ -2190,6 +2198,40 @@ export class CharacterView {
   private disposed = false;
 
   private heroHead: THREE.Object3D | null = null;
+
+  /**
+   * Wear a hero's whole rigged body (bodies/<id>.glb: clothed, head cut away for the hero head) instead of ours,
+   * carried onto our skeleton like the clothing sources (rebind.ts fitToRest). Once it is on, gear is fitted
+   * again: armour and packs then sit over its clothes.
+   */
+  private mountHeroBody(id: string): void {
+    const human = this.human;
+    if (!human) return;
+    void loadBodies(this.lib, [id]).then(() => {
+      const g = this.lib.bodies.get(id);
+      if (!g || this.disposed) return;
+      this.atRest(() =>
+        withNeutral([human.body], () => {
+          const meshes = fitToRest(
+            g.scene,
+            gltfMeshNames(g as never),
+            g.animations[0],
+            this.model,
+            human.body.skeleton.bones,
+            (m) => clothMat(m as THREE.MeshStandardMaterial, this.u),
+            () => true,
+            `${id}|hero|${this.look.sex}`,
+          );
+          for (const m of meshes) {
+            m.castShadow = this.shadows;
+            m.frustumCulled = false;
+            this.outfitMeshes.push(m);
+          }
+        }),
+      );
+      this.gearKey = '';
+    });
+  }
 
   /**
    * Put a hero head (heroHead.ts) on in place of our own: eyes, brows and lashes go (the body's head and neck
