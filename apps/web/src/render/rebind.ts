@@ -114,6 +114,40 @@ for (const s of ['l', 'r'] as const) {
   );
 }
 
+// MakeHuman / MPFB rigs (OpenSculptBoy's Anny bodies; three.js drops the dots: upperarm01.L -> upperarm01L). Its
+// spine has 5 bones and the neck 3: the ones nearest ours by height are mapped, the others follow their parents. The
+// bones in the middle of the limbs (upperarm02, lowerarm02, upperleg02, lowerleg02) and the deltoid (shoulder01) go
+// to the helper bones a whole model gets (CharacterView.ensureHelpers: twist, roll, deltoid), with WEIGHT_TO below.
+Object.assign(MAP, { root: 'pelvis', spine03: 'spine_01', spine02: 'spine_02', spine01: 'spine_03', neck01: 'neck_01' });
+for (const [S, s] of [['L', 'l'], ['R', 'r']] as const) {
+  Object.assign(MAP, {
+    [`clavicle${S}`]: `clavicle_${s}`,
+    [`shoulder01${S}`]: `shoulder_helper_${s}`,
+    [`upperarm01${S}`]: `upperarm_${s}`,
+    [`upperarm02${S}`]: `upperarm_twist_${s}`,
+    [`lowerarm01${S}`]: `lowerarm_${s}`,
+    [`lowerarm02${S}`]: `lowerarm_twist_${s}`,
+    [`wrist${S}`]: `hand_${s}`,
+    [`upperleg01${S}`]: `thigh_${s}`,
+    [`upperleg02${S}`]: `thigh_twist_${s}`,
+    [`lowerleg01${S}`]: `calf_${s}`,
+    [`lowerleg02${S}`]: `calf_twist_${s}`,
+    [`foot${S}`]: `foot_${s}`,
+  });
+  for (let t = 1; t <= 5; t++) MAP[`toe${t}-1${S}`] = `ball_${s}`;
+  ['thumb', 'index', 'middle', 'ring', 'pinky'].forEach((f, n) => {
+    for (let k = 1; k <= 3; k++) MAP[`finger${n + 1}-${k}${S}`] = `${f}_0${k}_${s}`;
+  });
+}
+
+/**
+ * A source joint whose skin goes to another of our bones than the one its position is matched to: the upper half
+ * of the upper arm and of the thigh turns only half as far round the limb as the bone (the roll helpers), so the
+ * shoulder and the hip don't wring. Applies only when that bone is in the list fitToRest is given.
+ */
+const WEIGHT_TO: Record<string, string> = {};
+for (const [S, s] of [['L', 'l'], ['R', 'r']] as const) Object.assign(WEIGHT_TO, { [`upperarm01${S}`]: `upperarm_roll_${s}`, [`upperleg01${S}`]: `thigh_roll_${s}` });
+
 /** Child each of our bones should point at when the pose is matched (direction only). */
 const AIM: Record<string, string> = {
   pelvis: 'spine_01',
@@ -136,6 +170,14 @@ for (const s of ['l', 'r']) {
     AIM[`${f}_01_${s}`] = `${f}_02_${s}`;
     AIM[`${f}_02_${s}`] = `${f}_03_${s}`;
   }
+  // The helper bones (a whole model's: CharacterView.ensureHelpers).
+  Object.assign(AIM, {
+    [`shoulder_helper_${s}`]: `upperarm_${s}`,
+    [`upperarm_twist_${s}`]: `lowerarm_${s}`,
+    [`lowerarm_twist_${s}`]: `hand_${s}`,
+    [`thigh_twist_${s}`]: `calf_${s}`,
+    [`calf_twist_${s}`]: `foot_${s}`,
+  });
 }
 
 /** Foot to head along the joints, to size a body that wasn't exported standing up. */
@@ -143,6 +185,15 @@ const CHAIN = ['foot_l', 'calf_l', 'thigh_l', 'pelvis', 'spine_01', 'spine_02', 
 
 let geoCache = new WeakMap<THREE.BufferGeometry, Map<string, THREE.BufferGeometry>>();
 /** Forgets every fitted garment geometry. */
+/** Our main bone a source joint stands for (MAP; not the helper bones), or undefined. */
+export function ourBoneFor(name: string): string | undefined {
+  const n = MAP[clean(name)];
+  return n && !/helper|twist|roll/.test(n) ? n : undefined;
+}
+
+/** The child our bone points along (AIM), if any. */
+export const aimChild = (name: string): string | undefined => AIM[name];
+
 export function clearFittedGeometries(): void {
   geoCache = new WeakMap();
 }
@@ -178,7 +229,7 @@ export function fitToRest(
   cacheKey: string,
   stiff = false,
   clear = 0,
-  ownHead = false,
+  whole = false,
 ): THREE.SkinnedMesh[] {
   if (pose) {
     const mx = new THREE.AnimationMixer(src);
@@ -263,8 +314,8 @@ export function fitToRest(
   // neck), so what's on it (a balaclava, a cap) goes from the source head's box onto ours, its eye holes over our
   // eyes. The jaw and neck below stay with the neck's carry.
   const hi = bones.findIndex((b) => b.name === 'Head');
-  // (A whole character's own head is carried by its joints like the rest: `ownHead`.)
-  const srcHead = hi >= 0 && !ownHead ? sourceHeadBox(src, skinned, T) : null;
+  // (A whole character's own head is carried by its joints like the rest: `whole`.)
+  const srcHead = hi >= 0 && !whole ? sourceHeadBox(src, skinned, T) : null;
   const ourHead = hi >= 0 ? ourHeadBox(model, bones, hi, toModel) : null;
   if (srcHead && ourHead) {
     const cs = srcHead.getCenter(new THREE.Vector3());
@@ -333,7 +384,10 @@ export function fitToRest(
     const lut = sm.skeleton.bones.map((b) => {
       let o: THREE.Object3D | null = b;
       while (o) {
-        const name = MAP[clean(o.name)];
+        const c = clean(o.name);
+        const to = WEIGHT_TO[c] ? bones.findIndex((x) => x.name === WEIGHT_TO[c]) : -1;
+        if (to >= 0) return to;
+        const name = MAP[c];
         const idx = name ? bones.findIndex((x) => x.name === name) : -1;
         if (idx >= 0) return idx;
         o = o.parent;
@@ -383,7 +437,8 @@ export function fitToRest(
       // The upper body follows the body underneath: the source's weights were painted for its own pose (arms often
       // well down) and its own body, and by them the shoulders pinch when our arms come down from rest and our
       // upper back pokes through when it bends. There a piece takes our body's own weights instead.
-      under ??= bodySkin(model, bones, toModel);
+      // (A whole character keeps its own: its weights were made for its own body, and it has no body under it.)
+      under ??= whole ? null : bodySkin(model, bones, toModel);
       if (under) shoulderWeights(g, under, bones);
       const neckB = ours.get('neck_01');
       if (under && neckB && ours.get('Head')) closeNeck(g, under, bones, modelPos(neckB), modelPos(ours.get('Head')!).y);

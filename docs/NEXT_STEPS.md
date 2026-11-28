@@ -154,3 +154,15 @@ animations (others can be found). Open candidates, checked 2026-11-28:
   (repaint the underwear zone flat, or draw our underwear over it); in game: the Anny rig as our skeleton with the
   animations retargeted to it (owner: other animation sets are fine).
 Mouth movement itself: later (owner, 2026-11-28).
+
+## 10. Whole models on their own skeleton; our skeleton and clips are the weak part
+
+`look.model` (CharLab `&model=anny_f|anny_m|rb_military_m01…`) now keeps the model's own skeleton and proportions:
+`CharacterView.bindWholeModel` points its bones our way once at rest, `driveWholeModel` copies our skeleton's turns
+every frame and puts its wrists on our hands by IK (gap 0; the shoulders differ 4-11 cm). Carried onto our skeleton
+instead (fitToRest), a body of other proportions was pulled out of shape (belly out, shoulders as wide as ours).
+8 Anny bodies: 0.97 M triangles drawn, 153 calls, 87 MB textures (docs/PERF_CHARACTERS.md). The owner: the models'
+skeletons are fine, in game they look bad (hunched, head forward): what drives them is our UAL skeleton and its
+clips. Next: drive the models with clips made for their own rig (OpenSculptBoy's CC0 clips and poses; the CMU
+motion-capture library through MPFB's `cmu_mb` rig) and make that rig the game's, our bone names kept as aliases
+for gear, IK and weapons. Also: the backs of the thighs bake darker from the Tripo reference.

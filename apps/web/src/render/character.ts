@@ -30,13 +30,13 @@ import {
 import { attachSkinned, cloneHuman, pelvisRetarget, type HumanParts } from './human';
 import { HERO_HEADS, loadHeroHead } from './heroHead';
 import { clearShapedGeometries, trimShapedGeometries, heightFactor, restPoints, shapeKey, shapeMesh, ShapeField, withNeutral, type BodyShape, type FaceShape } from './bodyShape';
-import { clearFittedGeometries, fitToRest, gltfMeshNames } from './rebind';
+import { aimChild, clearFittedGeometries, fitToRest, gltfMeshNames, ourBoneFor } from './rebind';
 import { beardGeometry, buildUnderlay, disposeHairGen, hairGenMaterial, hairGeometry as proceduralHair, hairUnderlay, UNDERLAY_GLSL, type HeadClip } from './hairGen';
 import { BEARD_SPECS, GLB_HAIR, HAIR_SPECS } from './hairStyles';
 import { ASSET_HAIR, assetHairGeometry, assetHairLoaded, assetHairMaterial, disposeAssetHair, loadAssetHair } from './assetHair';
 import { SCULPT, SCULPT_EYE_GLSL, SCULPT_RIM_GLSL, SCULPT_SKIN_GLSL, faceMarkUniform, sculptFace, sculptMix, setFaceMarks, wrappedLightsChunk } from './lookStyle';
 import { FACE_ID_GLSL, IDENTITIES_OFF, faceSkinUniforms, identityField, identityTexturedMaterial, identityTint, withAiBody } from './faceIdentity';
-import { ease, newPalm, palmFrame, reachPalm, type Arm } from './armIK';
+import { ease, newPalm, palmFrame, reachArm, reachPalm, type Arm } from './armIK';
 import { nudity, nudityVersion } from './nudity';
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -2261,18 +2261,180 @@ export class CharacterView {
     void loadBodies(this.lib, [id]).then(() => {
       const g = this.lib.bodies.get(id);
       if (!g || this.disposed) return;
-      this.atRest(() =>
-        withNeutral([human.body], () => {
-          const meshes = fitToRest(g.scene, gltfMeshNames(g as never), g.animations[0], this.model, human.body.skeleton.bones, (m) => clothMat(m as THREE.MeshStandardMaterial, this.u), () => true, `${id}|model|${this.look.sex}`, false, 0, true);
-          for (const m of meshes) {
-            m.castShadow = this.shadows;
-            m.frustumCulled = false;
-            this.outfitMeshes.push(m);
-          }
-        }),
-      );
+      const inst = SkeletonUtils.clone(g.scene);
+      let skel: THREE.Skeleton | null = null;
+      inst.traverse((o) => {
+        const m = o as THREE.SkinnedMesh;
+        if (!m.isMesh) return;
+        m.material = Array.isArray(m.material) ? m.material.map((x) => clothMat(x as THREE.MeshStandardMaterial, this.u)) : clothMat(m.material as THREE.MeshStandardMaterial, this.u);
+        m.castShadow = this.shadows;
+        m.frustumCulled = false;
+        if (m.isSkinnedMesh) {
+          skel ??= m.skeleton;
+          this.outfitMeshes.push(m);
+        }
+      });
+      if (!skel) return;
+      // Its own units (Rocketbox's FBX are centimetres): a figure taller than 3 is not in metres.
+      const size = new THREE.Box3().setFromObject(inst).getSize(new THREE.Vector3());
+      if (size.y > 3) inst.scale.multiplyScalar(0.01);
+      this.root.add(inst);
+      this.atRest(() => this.bindWholeModel(inst, skel!, human.body.skeleton));
       this.gearKey = '';
     });
+  }
+
+  /**
+   * A whole model keeps its own skeleton and proportions; our (hidden) skeleton is animated as always and the model's
+   * bones copy its turns. Carried onto our skeleton instead (fitToRest), a body of other proportions was pulled out
+   * of shape (shoulders as wide as ours, the trunk turned onto our spine's curve: the belly out). Here, once at rest:
+   * each of its bones that stands for one of ours is turned to point the way ours points (its A-pose arms out to our
+   * T-pose); then every frame each takes the turn ours made from rest, and its pelvis follows ours.
+   */
+  private whole: {
+    order: THREE.Bone[];
+    pairs: Map<THREE.Bone, { ours: THREE.Bone; oRest: THREE.Quaternion; tRest: THREE.Quaternion }>;
+    root?: { ours: THREE.Bone; theirs: THREE.Bone; oRest: THREE.Vector3; tRest: THREE.Vector3; k: number };
+  } | null = null;
+
+  private bindWholeModel(inst: THREE.Object3D, skel: THREE.Skeleton, ours: THREE.Skeleton): void {
+    this.root.updateMatrixWorld(true);
+    const depth = (b: THREE.Object3D) => {
+      let d = 0;
+      for (let o = b.parent; o; o = o.parent) d++;
+      return d;
+    };
+    const order = [...skel.bones].sort((a, b) => depth(a) - depth(b));
+    const byOurs = new Map<string, THREE.Bone>();
+    const pairs = new Map<THREE.Bone, { ours: THREE.Bone; oRest: THREE.Quaternion; tRest: THREE.Quaternion }>();
+    for (const t of order) {
+      const name = ourBoneFor(t.name);
+      const o = name ? ours.getBoneByName(name) : undefined;
+      if (!name || !o || byOurs.has(name)) continue;
+      byOurs.set(name, t);
+      pairs.set(t, { ours: o, oRest: new THREE.Quaternion(), tRest: new THREE.Quaternion() });
+    }
+    const wp = (b: THREE.Object3D) => b.getWorldPosition(new THREE.Vector3());
+    const q = new THREE.Quaternion();
+    const pq = new THREE.Quaternion();
+    // Point its bones our way, root first (each turn carries the children with it).
+    for (const t of order) {
+      const p = pairs.get(t);
+      t.updateWorldMatrix(false, false);
+      if (!p) continue;
+      const child = aimChild(p.ours.name);
+      const tc = child ? byOurs.get(child) : undefined;
+      const oc = child ? ours.getBoneByName(child) : undefined;
+      if (tc && oc) {
+        tc.updateWorldMatrix(true, false);
+        const dT = wp(tc).sub(wp(t));
+        const dO = wp(oc).sub(wp(p.ours));
+        if (dT.lengthSq() > 1e-10 && dO.lengthSq() > 1e-10) {
+          q.setFromUnitVectors(dT.normalize(), dO.normalize());
+          const w = t.getWorldQuaternion(new THREE.Quaternion()).premultiply(q);
+          t.quaternion.copy((t.parent ? t.parent.getWorldQuaternion(pq) : pq.identity()).invert().multiply(w));
+          t.updateWorldMatrix(false, true);
+        }
+      }
+    }
+    for (const [t, p] of pairs) {
+      t.getWorldQuaternion(p.tRest);
+      p.ours.getWorldQuaternion(p.oRest);
+    }
+    const pel = ours.getBoneByName('pelvis');
+    const tp = pel ? [...pairs].find(([, p]) => p.ours === pel)?.[0] : undefined;
+    const local = (b: THREE.Object3D) => this.root.worldToLocal(wp(b));
+    this.whole = {
+      order,
+      pairs,
+      root: pel && tp ? { ours: pel, theirs: tp, oRest: local(pel), tRest: local(tp), k: local(tp).y / Math.max(1e-3, local(pel).y) } : undefined,
+    };
+  }
+
+  private driveWholeModel(): void {
+    const w = this.whole;
+    if (!w) return;
+    this.root.updateMatrixWorld(true);
+    const q = new THREE.Quaternion();
+    const pq = new THREE.Quaternion();
+    if (w.root) {
+      const now = this.root.worldToLocal(w.root.ours.getWorldPosition(new THREE.Vector3()));
+      const at = now.sub(w.root.oRest).multiplyScalar(w.root.k).add(w.root.tRest);
+      const t = w.root.theirs;
+      t.position.copy(t.parent ? t.parent.worldToLocal(this.root.localToWorld(at)) : at);
+    }
+    for (const t of w.order) {
+      const p = w.pairs.get(t);
+      if (p) {
+        p.ours.getWorldQuaternion(q).multiply(pq.copy(p.oRest).invert()).multiply(p.tRest);
+        t.quaternion.copy((t.parent ? t.parent.getWorldQuaternion(pq) : pq.identity()).invert().multiply(q));
+      }
+      t.updateWorldMatrix(false, false);
+    }
+    // Its arms are their own length and its shoulders elsewhere (5-12 cm): the wrists are put where ours are (what
+    // is held is held by ours), the elbows bent towards ours, the hands kept turned as ours.
+    const find = (n: string) => [...w.pairs].find(([, p]) => p.ours.name === n);
+    for (const side of ['l', 'r']) {
+      const u = find(`upperarm_${side}`), l = find(`lowerarm_${side}`), h = find(`hand_${side}`);
+      if (!u || !l || !h) continue;
+      const [th, hp] = h;
+      hp.ours.getWorldQuaternion(q).multiply(pq.copy(hp.oRest).invert()).multiply(hp.tRest);
+      reachArm(u[0], l[0], th, hp.ours.getWorldPosition(new THREE.Vector3()), l[1].ours.getWorldPosition(new THREE.Vector3()));
+      th.quaternion.copy(th.parent!.getWorldQuaternion(pq).invert().multiply(q));
+      th.updateWorldMatrix(false, true);
+    }
+  }
+
+  private helpers: { bone: THREE.Bone; drive?: () => void }[] = [];
+
+  /**
+   * Helper bones a whole model's skin can use (rebind.ts maps a MakeHuman rig's limb and deltoid bones to them),
+   * driven from the animated bones every frame, as engines drive twist bones: half of the hand's and the foot's turn
+   * round the forearm and the shin (the wrist and the ankle don't wring like a sweet wrapper), half of the upper
+   * arm's and the thigh's own turn taken back from their upper halves, the deltoid half-way between the clavicle and
+   * the upper arm. Made once, at rest, where the model's own bones sit along the limbs.
+   */
+  private ensureHelpers(): THREE.Bone[] {
+    if (this.helpers.length) return this.helpers.map((h) => h.bone);
+    const sk = this.human!.body.skeleton;
+    const B = (n: string) => sk.getBoneByName(n);
+    const rest = (b: THREE.Bone) => this.restPose[sk.bones.indexOf(b)]?.[1] ?? b.quaternion;
+    const half = (q: THREE.Quaternion) => new THREE.Quaternion().slerp(q, 0.5);
+    const twist = (q: THREE.Quaternion, axis: THREE.Vector3) => {
+      const d = q.x * axis.x + q.y * axis.y + q.z * axis.z;
+      const t = new THREE.Quaternion(axis.x * d, axis.y * d, axis.z * d, q.w);
+      return t.lengthSq() < 1e-12 ? t.identity() : t.normalize();
+    };
+    const add = (name: string, parent: THREE.Bone | undefined, at: THREE.Vector3, drive?: (bone: THREE.Bone) => void) => {
+      if (!parent) return;
+      const bone = new THREE.Bone();
+      bone.name = name;
+      bone.position.copy(at);
+      parent.add(bone);
+      this.helpers.push({ bone, drive: drive && (() => drive(bone)) });
+    };
+    for (const s of ['l', 'r']) {
+      const cl = B(`clavicle_${s}`), ua = B(`upperarm_${s}`), la = B(`lowerarm_${s}`), ha = B(`hand_${s}`);
+      const th = B(`thigh_${s}`), ca = B(`calf_${s}`), fo = B(`foot_${s}`);
+      if (!cl || !ua || !la || !ha || !th || !ca || !fo) continue;
+      // Where the MakeHuman rig has them, as a share of the segment (shoulder01: clavicle -> shoulder, upperarm02 ...).
+      const u0 = rest(ua).clone(), h0 = rest(ha).clone(), t0 = rest(th).clone(), f0 = rest(fo).clone();
+      const armAxis = la.position.clone().normalize(), foreAxis = ha.position.clone().normalize();
+      const thighAxis = ca.position.clone().normalize(), shinAxis = fo.position.clone().normalize();
+      add(`shoulder_helper_${s}`, cl, ua.position.clone().multiplyScalar(0.58), (b) => b.quaternion.copy(half(ua.quaternion.clone().multiply(u0.clone().invert()))));
+      add(`upperarm_roll_${s}`, ua, new THREE.Vector3(), (b) => b.quaternion.copy(half(twist(u0.clone().invert().multiply(ua.quaternion), armAxis).invert())));
+      add(`upperarm_twist_${s}`, ua, la.position.clone().multiplyScalar(0.31));
+      add(`lowerarm_twist_${s}`, la, ha.position.clone().multiplyScalar(0.46), (b) => b.quaternion.copy(half(twist(ha.quaternion.clone().multiply(h0.clone().invert()), foreAxis))));
+      add(`thigh_roll_${s}`, th, new THREE.Vector3(), (b) => b.quaternion.copy(half(twist(t0.clone().invert().multiply(th.quaternion), thighAxis).invert())));
+      add(`thigh_twist_${s}`, th, ca.position.clone().multiplyScalar(0.27));
+      add(`calf_twist_${s}`, ca, fo.position.clone().multiplyScalar(0.49), (b) => b.quaternion.copy(half(twist(fo.quaternion.clone().multiply(f0.clone().invert()), shinAxis))));
+    }
+    this.model.updateMatrixWorld(true);
+    return this.helpers.map((h) => h.bone);
+  }
+
+  private driveHelpers(): void {
+    for (const h of this.helpers) h.drive?.();
   }
 
   private mountHero(id: string): void {
@@ -2347,6 +2509,9 @@ export class CharacterView {
       b.quaternion.copy(q);
       b.scale.copy(sc);
     });
+    // The helper bones sit unturned at rest.
+    const helperQ = this.helpers.map((h) => h.bone.quaternion.clone());
+    for (const h of this.helpers) h.bone.quaternion.identity();
     this.model.updateMatrixWorld(true);
     try {
       fn();
@@ -2357,6 +2522,7 @@ export class CharacterView {
         b.quaternion.copy(q);
         b.scale.copy(sc);
       });
+      helperQ.forEach((q, i) => this.helpers[i]!.bone.quaternion.copy(q));
       this.model.updateMatrixWorld(true);
     }
   }
@@ -3194,6 +3360,8 @@ export class CharacterView {
     }
     this.placeHeld(a, dt);
     if (!this.hidden) this.proceduralArms(a, dt);
+    if (!this.hidden && this.helpers.length) this.driveHelpers();
+    if (!this.hidden && this.whole) this.driveWholeModel();
     this.placeTreatProp();
   }
 

@@ -260,3 +260,12 @@ greyscaled for tinting, resized; geometry unchanged):
     the owner 2026-11-28 as a licence equivalent to CC-BY). Converted by tools/assets/rocketbox/convert.mjs: FBX to
     glTF, the textures wired by material name, colour maps to 1024 and normal maps to 512 (WebP), specular maps
     dropped, meshopt; skeleton (3ds Max Biped) kept, rebound at load.
+
+  bodies/anny_f.glb, anny_m.glb — base bodies made with OpenSculptBoy (https://github.com/infinia-yzl/opensculptboy,
+    Apache License 2.0) on the Anny body model (https://github.com/naver/anny, Apache License 2.0, Copyright (c) 2025
+    NAVER Corp.), whose mesh, rig (MakeHuman, 116 bones with twist and face bones) and face shapes come from
+    MakeHuman / MPFB2 assets (CC0 1.0). Fitted (`opensculptboy fit --textures`) to two invented people we generated in
+    neutral grey sports underwear (Higgsfield Nano Banana sheets ce3b21e1 / 18e498cb, Tripo H3.1 jobs b20307d8 /
+    ced6b534, 2026-11-28; Higgsfield Terms of Service 4.4 grant commercial use of outputs; no real-person likeness);
+    the skin and head baked from them, the underwear repainted flat (tools/assets/anny/underwear_fill.py), packed with
+    tools/assets/anny/pack.mjs (colour 1024, other maps 512, WebP, sparse face shapes, meshopt).
