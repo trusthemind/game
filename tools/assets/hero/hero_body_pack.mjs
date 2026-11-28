@@ -23,8 +23,10 @@ const doc = await io.read(inPath);
 const root = doc.getRoot();
 
 // Joint names (two-step so Spine -> Spine2 doesn't collide with Spine02 -> Spine).
+// Only for that rigger's skeleton (mhr_skin_glb.mjs already writes the Mixamo names).
 const nodes = root.listNodes();
-for (const n of nodes) if (RENAME[n.getName()]) n.setName(`__${RENAME[n.getName()]}`);
+if (nodes.some((n) => n.getName() === 'Spine02'))
+  for (const n of nodes) if (RENAME[n.getName()]) n.setName(`__${RENAME[n.getName()]}`);
 for (const n of nodes) if (n.getName().startsWith('__')) n.setName(n.getName().slice(2));
 
 /** Base colour texels of a primitive's material, for the hair test. */

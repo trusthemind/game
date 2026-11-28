@@ -41,11 +41,17 @@ normals, and fix it. Also: the male `messy` hairstyle looks lumpy at that distan
 
 ## 4. Elin hero: finish it
 
-Since 2026-11-28 she also has her own body: `bodies/hero_elin.glb` (Tripo H3.1 from a full-body sheet, Higgsfield
-auto-rig, `tools/assets/hero/hero_body.mjs` + `hero_body_pack.mjs`), worn instead of ours under the hero head
-(`HERO_HEADS.elin.body`, `CharacterView.mountHeroBody`). Left for the body:
-- The rig has no finger bones: hands are open mitts, so grips and the fist curl don't apply. Re-rig with fingers
-  or add them, then hold weapons.
+Since 2026-11-28 she also has her own body: `bodies/hero_elin.glb` (Tripo H3.1 from a full-body sheet,
+`tools/assets/hero/hero_body.mjs` + `hero_body_pack.mjs`), worn instead of ours under the hero head
+(`HERO_HEADS.elin.body`, `CharacterView.mountHeroBody`). Its skeleton and weights are Meta's MHR (Apache 2.0, 52
+joints with fingers): SAM 3D Body on the same sheet gives MHR's LOD 1 mesh in her shape and pose, and
+`tools/assets/hero/mhr_skin.py` + `mhr_skin_glb.mjs` fit it onto the Tripo mesh (per-bone ICP, about 1 cm) and carry
+MHR's weights across. Grips and the fist curl now bend her fingers. Left for the body:
+- Tripo fused the fingers (a mitt with finger shapes), so a curled hand stretches the webbing (hand edge stretch p95
+  ~53 % aiming). Regenerate the sheet with spread fingers (~2 credits) and Tripo again (~18), rerun the two scripts.
+- Edge stretch p95 vs the old auto-rig (idle / aim / run / crouch): 20 / 30 / 29 / 51 % vs 17 / 23 / 30 / 46 %, mostly
+  chest and shoulders (`spine_03`, `upperarm_*`). MHR's weights expect its pose correctives, which we don't apply;
+  try blending its shoulder weights with the old rig's, or MHR's LOD 0 for the sampling.
 - A thin dark edge where the hair ends on the collar.
 - Equipped clothing is ignored on her (her outfit is baked); armour, helmets and packs go on top: measure them
   on her (fit report, item 5).
