@@ -114,3 +114,21 @@ animations. In the repo since 2026-11-28 (the owner accepted MIT): `rb_military_
 
 Budgets, measurements and the plan: `docs/PERF_CHARACTERS.md` (budget checker, shared packing, LODs, animation
 and shadow LOD, KTX2, texture tiers, model cap per raid).
+
+## 9. Skeleton: twist bones now, a moving mouth later
+
+Our skeleton (Quaternius UAL, 65 bones) has no twist or helper bones and no face; the owner doesn't hold on to its
+animations (others can be found). Open candidates, checked 2026-11-28:
+- **OpenSculptBoy / Anny** (https://github.com/infinia-yzl/opensculptboy; Apache 2.0 code, CC0 MakeHuman / MPFB2
+  data, the same lineage as our MPFB bodies): rigs `anny` (104 bones), `anny-mouth` (+ jaw and tongue chain),
+  `makehuman` (163: face, eyes, tongue); forearm twist bones; the 52 ARKit facial actions and visemes (aa ih ou ee
+  oh) as blend shapes; glTF and VRM export. Python + PyTorch, no Blender. Avoid its `smpl` / `smplx` topologies
+  (non-commercial data). Recommended as our main skeleton: weights native to our bodies, mouth ready.
+- **Meta MHR** (Apache 2.0, already in tools/assets/hero): 127 joints, 4-5 twist joints per limb segment, jaw,
+  tongue, eyes, 72 face expression shapes; no textures or clothes; its pose correctives are an MLP (heavy in a
+  browser).
+- **Microsoft Rocketbox** (MIT, in the repo): Biped, no twist bones, 28 face bones; `*_facial.fbx` variants with
+  15 visemes, 48 FACS and ARKit blend shapes (2022): the NPCs' mouths can move as they are.
+- **NVIDIA SOMA-X** (https://github.com/NVlabs/SOMA-X): a canonical 77-joint rig with twist joints that unifies
+  SMPL / MHR / Anny; licence and face to check.
+Mouth movement itself: later (owner, 2026-11-28).
