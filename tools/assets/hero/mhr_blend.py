@@ -5,7 +5,10 @@ stretched the chest and shoulders more than the auto-rig (Meshy) did. Its hands 
 lacks. So each vertex takes a share of the auto-rig's weights: `chest` on the chest, neck, shoulders and upper arms,
 `rest` elsewhere, none on the hands (the share follows MHR's own weights, so it fades smoothly at the borders).
 
-    python3 -I mhr_blend.py <mhr.json> <auto-rigged glb> <chest> <rest> <out.json>
+    python3 -I mhr_blend.py <mhr.json> <auto-rigged glb> <chest> <rest> <out.json> [<mesh glb>]
+
+The auto-rigged GLB may be another mesh of the same body (an earlier generation in the same pose and frame): give
+the skinned mesh as <mesh glb> and each of its vertices takes the weights of the nearest auto-rigged vertex.
 
 Shipped for Elin: chest 1, rest 0.5 (edge stretch p95 idle / aim / run 17 / 31 / 24 %, MHR alone 20 / 32 / 31; tried
 0/0, 1/0, 1/0.5, 1/1, 0.5/0.5).
@@ -19,14 +22,14 @@ import os
 import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # python -I leaves the script's folder out
-from mhr_skin import glb  # noqa: E402
+from mhr_skin import glb, knn  # noqa: E402
 
 # The auto-rigger's joints (it numbers the spine from the top) -> mhr_skin.py's bones.
 RENAME = {'Spine02': 'Spine', 'Spine01': 'Spine1', 'Spine': 'Spine2', 'neck': 'Neck', 'head_end': 'Head', 'headfront': 'Head'}
 CHEST = {'Spine1', 'Spine2', 'Neck', 'LeftShoulder', 'RightShoulder', 'LeftArm', 'RightArm'}
 
 
-def main(mhr_path, rigged_path, chest, rest, out):
+def main(mhr_path, rigged_path, chest, rest, out, mesh_path=None):
     chest, rest = float(chest), float(rest)
     rig = json.load(open(mhr_path))
     names = rig['names']
@@ -41,6 +44,12 @@ def main(mhr_path, rigged_path, chest, rest, out):
     prim = j['meshes'][0]['primitives'][0]
     MJ = acc(prim['attributes']['JOINTS_0']).astype(np.int64)
     MW = acc(prim['attributes']['WEIGHTS_0'])
+    if mesh_path:
+        jm, accm = glb(mesh_path)
+        P = accm(jm['meshes'][0]['primitives'][0]['attributes']['POSITION'])
+        I, D = knn(P, acc(prim['attributes']['POSITION']), 1)
+        MJ, MW = MJ[I[:, 0]], MW[I[:, 0]]
+        print(f'auto-rig weights by nearest vertex: median {np.median(D) * 1000:.1f} mm, p95 {np.percentile(D, 95) * 1000:.1f} mm')
     assert len(MJ) == n, (len(MJ), n)
     joints = [j['nodes'][k]['name'] for k in j['skins'][0]['joints']]
     to = np.array([names.index(RENAME.get(x, x)) for x in joints])
@@ -62,4 +71,4 @@ def main(mhr_path, rigged_path, chest, rest, out):
 
 
 if __name__ == '__main__':
-    main(*sys.argv[1:6])
+    main(*sys.argv[1:7])

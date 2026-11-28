@@ -124,6 +124,25 @@ for side, s in (('Left', 'l'), ('Right', 'r')):
               (f'{side}ToeBase', f'{side}Foot', [f'{s}_ball'])]
 
 
+# The thumb's angle about the forearm in the game skeleton's rest pose (character.glb: the left thumb 35 deg from
+# forward, measured as thumb_roll does; the right mirrored).
+THUMB_ROLL = 35.0
+
+
+def thumb_roll(elbow, wrist, thumb):
+    """Degrees from forward (+Z) to the thumb, about the forearm (elbow -> wrist), both seen across it."""
+    ax = (wrist - elbow) / np.linalg.norm(wrist - elbow)
+    t = (thumb - wrist) - ax * ((thumb - wrist) @ ax)
+    z = np.array([0, 0, 1.0]) - ax * ax[2]
+    return np.degrees(np.arctan2(np.cross(z, t) @ ax, z @ t))
+
+
+def rodrigues(v, axis, ang):
+    """Turn each row of v about the unit axis by its angle (radians)."""
+    c, s_ = np.cos(ang)[:, None], np.sin(ang)[:, None]
+    return v * c + np.cross(axis, v) * s_ + axis * (v @ axis)[:, None] * (1 - c)
+
+
 def main(adir, sam_path, tripo_path, out):
     r = np.load(adir + '/rig.npz', allow_pickle=False)
     lod = np.load(adir + '/lod1.npz', allow_pickle=False)
@@ -289,6 +308,28 @@ def main(adir, sam_path, tripo_path, out):
     used = np.bincount(top[tw > 0.01], minlength=nb)
     print('vertices per bone:', ', '.join(f'{BONES[b][0]} {used[b]}' for b in range(nb) if 'Hand' in BONES[b][0] and 'Left' in BONES[b][0]))
     print(f'normal fallback: {(~agree.any(1)).sum()} vertices; far (>4 cm): {(D[:, 0] > 0.04).sum()}')
+    # 5. Turn the hands to the game skeleton's roll. fitToRest (rebind.ts) aims each bone at its child and keeps
+    # the source's roll, so a sheet drawn with the palms forward put them sideways on our skeleton: the thumb stood
+    # off the grip. Each hand turns about its forearm to the thumb angle of our rest pose, the forearm taking a
+    # share growing from the elbow (0) to the wrist (all), as twist bones would.
+    bn = [n for n, _, _ in BONES]
+    moved = False
+    for side, want in (('Left', THUMB_ROLL), ('Right', -THUMB_ROLL)):
+        el, wr, th = J[bn.index(side + 'ForeArm')], J[bn.index(side + 'Hand')], J[bn.index(side + 'HandThumb1')]
+        ax = (wr - el) / np.linalg.norm(wr - el)
+        a = thumb_roll(el, wr, th)
+        turn = np.radians((want - a + 180) % 360 - 180)
+        print(f'{side} hand: thumb at {a:.0f} deg about the forearm, ours {want:.0f}: turning {np.degrees(turn):.0f} deg')
+        if abs(turn) < np.radians(5):
+            continue
+        moved = True
+        hand = [b for b, n in enumerate(bn) if n.startswith(side + 'Hand')]
+        t = np.clip((P - el) @ ax / np.linalg.norm(wr - el), 0, 1)
+        ang = turn * (PW[:, hand].sum(1) + PW[:, bn.index(side + 'ForeArm')] * t)
+        P = el + rodrigues(P - el, ax, ang)
+        PN = rodrigues(PN, ax, ang)
+        for b in hand:
+            J[b] = el + rodrigues((J[b] - el)[None], ax, np.array([turn]))[0]
     np.savez(out, names=np.array([n for n, _, _ in BONES]), parents=np.array([-1 if p is None else p for p in pidx]),
              joints=J.astype(np.float32), J=top.astype(np.uint16), W=tw.astype(np.float32), sam=X.astype(np.float32))
     import base64
@@ -296,7 +337,9 @@ def main(adir, sam_path, tripo_path, out):
         json.dump({'names': [n for n, _, _ in BONES], 'parents': [-1 if p is None else p for p in pidx],
                    'joints': J.round(5).tolist(), 'count': len(P),
                    'J': base64.b64encode(top.astype('<u2').tobytes()).decode(),
-                   'W': base64.b64encode(tw.astype('<f4').tobytes()).decode()}, f)
+                   'W': base64.b64encode(tw.astype('<f4').tobytes()).decode(),
+                   **({'P': base64.b64encode(P.astype('<f4').tobytes()).decode(),
+                       'N': base64.b64encode(PN.astype('<f4').tobytes()).decode()} if moved else {})}, f)
     print('wrote', out, len(P), 'vertices,', nb, 'bones')
 
 

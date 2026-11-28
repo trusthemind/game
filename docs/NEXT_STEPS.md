@@ -50,16 +50,19 @@ Since 2026-11-28 she also has her own body: `bodies/hero_elin.glb` (Tripo H3.1 f
 joints with fingers): SAM 3D Body on the same sheet gives MHR's LOD 1 mesh in her shape and pose, and
 `tools/assets/hero/mhr_skin.py` + `mhr_skin_glb.mjs` fit it onto the Tripo mesh (per-bone ICP, about 1 cm) and carry
 MHR's weights across. Grips and the fist curl now bend her fingers. Left for the body:
-- Tripo fused the fingers (a mitt with finger shapes), so a curled hand stretches the webbing (hand edge stretch p95
-  ~53 % aiming). Regenerate the sheet with spread fingers (~2 credits) and Tripo again (~18), rerun `mhr_skin.py`, `mhr_blend.py 1 0.5`, `mhr_skin_glb.mjs`, `hero_body_pack.mjs`.
+- Since the second sheet (fingers spread, job 36f6f012) each finger has its own geometry; the hands are turned to
+  our skeleton's roll in `mhr_skin.py` (the sheet has the palms forward, and fitToRest keeps a source's roll). Hand
+  edge stretch p95 aiming 39 % (the fused mitt: 53 %). Rebuild: `hero_body.mjs`, `mhr_skin.py`,
+  `mhr_blend.py <mhr.json> elin_body_rigged.glb 1 0.5 <out.json> <60k.glb>`, `mhr_skin_glb.mjs`,
+  `hero_body_pack.mjs`.
 - Weights: MHR's alone stretched the chest and shoulders more than the old auto-rig (MHR expects its pose
   correctives), so `tools/assets/hero/mhr_blend.py` mixes the auto-rig's back in (all of it on the chest, neck,
-  shoulders and upper arms, half elsewhere, none on the hands). Edge stretch p95 idle / aim / run: 17 / 31 / 24 %
-  (MHR alone 20 / 32 / 31, auto-rig 17 / 24 / 29, our own MPFB body 17 / 28 / 21). What is left over the auto-rig
-  when aiming is the left hand and forearm: the mitt curling (above). The shoulders are at our body's level as a
-  whole, but more of their edges stretch (15 % of them over 25 % vs 10 % on ours): next lever is a shoulder
-  corrective or dual-quaternion skinning, not other weights.
-- A thin dark edge where the hair ends on the collar.
+  shoulders and upper arms, half elsewhere, none on the hands). Edge stretch p95 idle / aim / run: 19 / 31 / 26 %
+  (MHR alone 20 / 32 / 31, auto-rig 17 / 24 / 29, our own MPFB body 17 / 28 / 21). The shoulders: more of their
+  edges stretch than on our body (15 % of them over 25 % vs 10 %): next lever is a shoulder corrective or
+  dual-quaternion skinning, not other weights.
+- The neck is cut at a smooth neckline (no saw-teeth, no holes). The hero head's hair still ends in a hard line
+  over the shoulders (below).
 - Equipped clothing is ignored on her (her outfit is baked); armour, helmets and packs go on top: measure them
   on her (fit report, item 5).
 - One hero so far: the same pipeline (sheet → Tripo → rig → pack) makes more bodies and heroes.

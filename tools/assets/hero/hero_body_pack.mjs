@@ -1,9 +1,9 @@
 // Pack an auto-rigged hero body (hero_body.mjs, then Higgsfield 3D Rigging) for the game:
 //  - joints renamed to the Mixamo names apps/web/src/render/rebind.ts maps (this rigger numbers the spine from
 //    the top: Spine02 is the lowest, Spine the highest),
-//  - the head cut away (the hero head, render/heroHead.ts, is worn in its place): triangles whose vertices are
-//    led by the head joints, everything round the neck above the collar (where its skin starts over the top), and
-//    the light hair lying on the shoulders: the hero head and its neck take their place,
+//  - the head cut away (the hero head, render/heroHead.ts, is worn in its place): triangles led by the head joints,
+//    everything round the neck above a smooth neckline (where its skin starts above the top, per direction round the
+//    neck; the edge is snapped to it), and hair standing up above the shoulders,
 //  - meshopt + WebP like the other bodies (tools/assets/build.mjs).
 //
 //   node tools/assets/hero/hero_body_pack.mjs <rigged.glb> apps/web/public/models/bodies/hero_<id>.glb
@@ -16,6 +16,8 @@ import sharp from 'sharp';
 const [inPath, outPath] = process.argv.slice(2);
 const RENAME = { Spine02: 'Spine', Spine01: 'Spine1', Spine: 'Spine2', neck: 'Neck' };
 const HEAD = /^(Head|head_end|headfront)$/;
+/** Round the neck's axis within this (m), everything above the neckline goes. */
+const NECK_R = 0.12;
 
 await MeshoptEncoder.ready;
 const io = new NodeIO().registerExtensions(ALL_EXTENSIONS).registerDependencies({ 'meshopt.decoder': MeshoptDecoder, 'meshopt.encoder': MeshoptEncoder });
@@ -106,30 +108,64 @@ for (const skin of root.listSkins()) {
           }
         }
         const c = lum ? lum(u, w) : { lum: 0, warm: false };
-        tri.push({ t, y, r: Math.hypot(x - nx, z - nz), head: onHead[src[t]] && onHead[src[t + 1]] && onHead[src[t + 2]], ...c });
+        tri.push({ t, x, y, z, r: Math.hypot(x - nx, z - nz), head: onHead[src[t]] && onHead[src[t + 1]] && onHead[src[t + 2]], ...c });
       }
-      // The collar: where the neck's skin starts above the top (the lowest warm triangle on the neck).
-      let collar = Infinity;
-      for (const q of tri) if (!q.head && q.warm && q.r < 0.065 && q.y > hairY) collar = Math.min(collar, q.y);
-      if (!Number.isFinite(collar)) collar = hairY;
-      console.log(`collar at ${collar.toFixed(3)} m (of ${top.toFixed(3)})`);
+      // The neckline, all round the neck: per direction about the neck's axis, where its skin starts above the top
+      // (the lowest warm triangle near the axis), filled in where hair hides it and smoothed. Cutting each triangle
+      // on its own left a saw-toothed edge and, where the texture had hair or seams above the shoulders, holes.
+      const BINS = 36;
+      const bin = (x, z) => ((Math.floor(((Math.atan2(x - nx, z - nz) + Math.PI) / (2 * Math.PI)) * BINS) % BINS) + BINS) % BINS;
+      const line = new Array(BINS).fill(Infinity);
+      for (const q of tri) if (!q.head && q.warm && q.r < 0.065 && q.y > hairY) line[bin(q.x, q.z)] = Math.min(line[bin(q.x, q.z)], q.y);
+      const known = line.map((y, i) => (Number.isFinite(y) ? i : -1)).filter((i) => i >= 0);
+      let collar = known.length ? Math.min(...known.map((i) => line[i])) : hairY;
+      if (!known.length) line.fill(collar);
+      else
+        for (let i = 0; i < BINS; i++) {
+          if (Number.isFinite(line[i])) continue;
+          // Between the nearest known directions either side (round the circle).
+          let a = 1;
+          while (!Number.isFinite(line[(i - a + BINS) % BINS])) a++;
+          let c = 1;
+          while (!Number.isFinite(line[(i + c) % BINS])) c++;
+          line[i] = (line[(i - a + BINS) % BINS] * c + line[(i + c) % BINS] * a) / (a + c);
+        }
+      for (let pass = 0; pass < 4; pass++) {
+        const prev = line.slice();
+        for (let i = 0; i < BINS; i++) line[i] = (prev[(i + BINS - 1) % BINS] + 2 * prev[i] + prev[(i + 1) % BINS]) / 4;
+      }
+      // The cut at a point: the neckline between bin centres, a touch above the skin's start.
+      const cut = (x, z) => {
+        const f = ((Math.atan2(x - nx, z - nz) + Math.PI) / (2 * Math.PI)) * BINS - 0.5;
+        const i = Math.floor(f);
+        const t = f - i;
+        return line[((i % BINS) + BINS) % BINS] * (1 - t) + line[(((i + 1) % BINS) + BINS) % BINS] * t + 0.005;
+      };
+      collar = Math.min(...line);
+      console.log(`neckline ${Math.min(...line).toFixed(3)}..${Math.max(...line).toFixed(3)} m (of ${top.toFixed(3)})`);
       const out = [];
+      const edge = new Set();
       for (const q of tri) {
         if (q.head) {
           dropped++;
           continue;
         }
-        // Above the collar: round the neck, the neck and the hair on it (the hero head's neck takes its place).
-        // Above the shoulders elsewhere: light texels are hair lying on the shoulders.
-        // Above it only the top's fabric stays (neutral mid tones); light, dark or warm texels are hair or skin.
-        const fabric = !q.warm && q.lum >= 0.12 && q.lum < 0.6;
-        // Nothing of the body stands higher than the shoulders' top (hair the texture painted like the top).
-        if (q.y > collar + 0.045 || (q.y > collar + 0.005 && (q.r < 0.12 || !fabric)) || (q.y > hairY && q.lum >= 0.6)) {
+        // Round the neck, above the neckline: the neck and the hair on it (the hero head's neck takes its place).
+        // Anywhere, higher than the shoulders' top: hair standing up off them.
+        if ((q.r < NECK_R && q.y > cut(q.x, q.z)) || q.y > collar + 0.045) {
           hair++;
           continue;
         }
         out.push(src[q.t], src[q.t + 1], src[q.t + 2]);
+        if (q.r < NECK_R + 0.03) for (let k = 0; k < 3; k++) edge.add(src[q.t + k]);
         kept++;
+      }
+      // A clean edge: what stays round the neck reaches no higher than the neckline.
+      for (const i of edge) {
+        pos.getElement(i, v);
+        if (Math.hypot(v[0] - nx, v[2] - nz) >= NECK_R + 0.03) continue;
+        const c = cut(v[0], v[2]);
+        if (v[1] > c) pos.setElement(i, [v[0], c, v[2]]);
       }
       idx.setArray(new Uint32Array(out));
     }

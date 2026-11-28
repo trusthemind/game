@@ -50,6 +50,12 @@ const skin = doc.createSkin('mhr').setInverseBindMatrices(doc.createAccessor('ib
 for (const j of joints) skin.addJoint(j);
 skin.setSkeleton(joints[0]);
 body.setSkin(skin);
+// Hands turned to our skeleton's roll (mhr_skin.py): new positions and normals. Tangents would no longer match.
+if (rig.P) {
+  prim.getAttribute('POSITION').setArray(new Float32Array(Uint8Array.from(Buffer.from(rig.P, 'base64')).buffer));
+  prim.getAttribute('NORMAL')?.setArray(new Float32Array(Uint8Array.from(Buffer.from(rig.N, 'base64')).buffer));
+  prim.getAttribute('TANGENT')?.dispose();
+}
 prim.setAttribute('JOINTS_0', doc.createAccessor('joints').setType('VEC4').setArray(Uint8Array.from(J)).setBuffer(buffer));
 prim.setAttribute('WEIGHTS_0', doc.createAccessor('weights').setType('VEC4').setArray(W).setBuffer(buffer));
 
