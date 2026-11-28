@@ -2453,6 +2453,8 @@ export class CharacterView {
    */
   private redress(eq: Equipment): void {
     if (!this.look.clothed || !this.human) return;
+    // A hero body wears its own clothes: equipped clothing doesn't go on it.
+    if (this.look.hero && HERO_HEADS[this.look.hero]?.body) return;
     const next = wearClothes(this.look, eq);
     if (clothesKey(next) === clothesKey(this.look)) return;
     const missing = lookBodies(next).filter((b) => !bodySettled(this.lib, b));

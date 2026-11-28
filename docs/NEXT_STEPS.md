@@ -39,7 +39,19 @@ All four bodies in `#charlab?view=shapes&presets=average,ai_athletic&armor=0&wea
 patch on the left knee, like a seam or fold in the baked skin. Find whether it is the skin bake, a UV seam or
 normals, and fix it. Also: the male `messy` hairstyle looks lumpy at that distance.
 
-## 4. Elin hero head: finish it
+## 4. Elin hero: finish it
+
+Since 2026-11-28 she also has her own body: `bodies/hero_elin.glb` (Tripo H3.1 from a full-body sheet, Higgsfield
+auto-rig, `tools/assets/hero/hero_body.mjs` + `hero_body_pack.mjs`), worn instead of ours under the hero head
+(`HERO_HEADS.elin.body`, `CharacterView.mountHeroBody`). Left for the body:
+- The rig has no finger bones: hands are open mitts, so grips and the fist curl don't apply. Re-rig with fingers
+  or add them, then hold weapons.
+- A thin dark edge where the hair ends on the collar.
+- Equipped clothing is ignored on her (her outfit is baked); armour, helmets and packs go on top: measure them
+  on her (fit report, item 5).
+- One hero so far: the same pipeline (sheet → Tripo → rig → pack) makes more bodies and heroes.
+
+### Hero head
 
 Decided: the bust is worn as a *hero head* by the player (Customize → Face → Hero head; `look.hero = 'elin'`,
 female only), not fitted onto MPFB. Done: `apps/web/src/render/heroHead.ts`, `CharacterView.mountHero`
