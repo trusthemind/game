@@ -137,13 +137,25 @@ THUMB_ROLL = 35.0
 SPINE_AT = {'Spine': (0.2052, 0.0529), 'Spine1': (0.394, 0.0762), 'Spine2': (0.6106, 0.0693), 'Neck': (0.8756, 0.0607)}
 
 
-def spine_to_game(names, J):
-    """Place the spine joints as the game skeleton has them, scaled to this body's pelvis -> head height."""
+# The game skeleton's shoulders (mean of clavicle and upper-arm joints) on the same scale.
+SHOULDERS_AT = 0.817
+
+
+def spine_to_game(names, J, fit=True):
+    """Shape the spine joints as the game skeleton's. Heights: our shares of pelvis -> shoulders, on this body's
+    pelvis -> shoulders (fitToRest then stretches the trunk evenly up to our shoulders: with the joints at our shares
+    of pelvis -> head, a body with lower shoulders had all the stretch between the bust and the shoulders, and the
+    bust hung low). `fit`: the chain moved forward or back as a whole to sit where MHR put it (least squares);
+    otherwise hung from the pelvis."""
     hips, head = J[names.index('Hips')], J[names.index('Head')]
     L = head[1] - hips[1]
-    for n, (fy, fz) in SPINE_AT.items():
-        i = names.index(n)
-        J[i] = [J[i][0], hips[1] + fy * L, hips[2] + fz * L]
+    sh = np.mean([J[names.index(n)][1] for n in ('LeftShoulder', 'RightShoulder', 'LeftArm', 'RightArm')])
+    r = (sh - hips[1]) / L / SHOULDERS_AT
+    idx = [names.index(n) for n in SPINE_AT]
+    z = np.array([hips[2] + fz * L for fy, fz in SPINE_AT.values()])
+    dz = float(np.mean(J[idx, 2] - z)) if fit else 0.0
+    for i, (fy, fz), zz in zip(idx, SPINE_AT.values(), z):
+        J[i] = [J[i][0], hips[1] + fy * r * L, zz + dz]
     return J
 
 

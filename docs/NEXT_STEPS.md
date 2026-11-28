@@ -53,14 +53,17 @@ MHR's weights across. Grips and the fist curl now bend her fingers. Left for the
 - Since the second sheet (fingers spread, job 36f6f012) each finger has its own geometry; the hands are turned to
   our skeleton's roll in `mhr_skin.py` (the sheet has the palms forward, and fitToRest keeps a source's roll). Hand
   edge stretch p95 aiming 39 % (the fused mitt: 53 %). Rebuild: `hero_body.mjs`, `mhr_skin.py`,
-  `mhr_blend.py <mhr.json> elin_body_rigged.glb 1 0.5 <out.json> <60k.glb>`, `mhr_skin_glb.mjs`,
+  `mhr_blend.py <mhr.json> elin_body_rigged.glb 1 0 0.5 <out.json> <60k.glb>`, `mhr_skin_glb.mjs`,
   `hero_body_pack.mjs`.
-- Weights: MHR's alone stretched the chest and shoulders more than the old auto-rig (MHR expects its pose
-  correctives), so `tools/assets/hero/mhr_blend.py` mixes the auto-rig's back in (all of it on the chest, neck,
-  shoulders and upper arms, half elsewhere, none on the hands). Edge stretch p95 idle / aim / run: 19 / 31 / 26 %
-  (MHR alone 20 / 32 / 31, auto-rig 17 / 24 / 29, our own MPFB body 17 / 28 / 21). The shoulders: more of their
-  edges stretch than on our body (15 % of them over 25 % vs 10 %): next lever is a shoulder corrective or
-  dual-quaternion skinning, not other weights.
+- Bust and trunk: fitToRest carries each joint onto ours and points each bone our way, so the spine joints decide
+  the trunk's shape. `mhr_skin.py` places them like our spine (`SPINE_AT`, its curve) at our shares of pelvis ->
+  shoulders on her body (`SHOULDERS_AT`): her shoulders sit lower under the head than ours, and with MHR's joints the
+  whole lift went into the strip between bust and shoulders, the chest turned back and the bust sat 9-13 cm low.
+  `mhr_blend.py 1 0 0.5`: the auto-rig's weights on the shoulders (MHR's stretched the caps), the trunk MHR's (the
+  auto-rig gave the breasts to the arms: they followed the arms down). Measured with the bust's front profile vs
+  the source mesh (`scratchpad` profile script: shape within 2.4 cm in idle). Edge stretch p95 idle / aim / run:
+  20 / 33 / 29 % (our own MPFB body 17 / 28 / 21); the shoulders still stretch more than ours: next lever is a
+  shoulder corrective or dual-quaternion skinning.
 - The neck is cut at a smooth neckline (no saw-teeth, no holes). The hero head's hair still ends in a hard line
   over the shoulders (below).
 - Equipped clothing is ignored on her (her outfit is baked); armour, helmets and packs go on top: measure them

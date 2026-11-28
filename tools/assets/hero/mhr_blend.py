@@ -1,17 +1,20 @@
-"""Blend MHR weights (mhr_skin.py) with the auto-rig weights already on the same mesh, by region.
+"""Blend MHR weights (mhr_skin.py) with the auto-rig weights already on a mesh of the same body, by region.
 
-MHR's weights are made for its pose correctives, which the game doesn't apply: plain linear skinning with them
-stretched the chest and shoulders more than the auto-rig (Meshy) did. Its hands and fingers are what the auto-rig
-lacks. So each vertex takes a share of the auto-rig's weights: `chest` on the chest, neck, shoulders and upper arms,
-`rest` elsewhere, none on the hands (the share follows MHR's own weights, so it fades smoothly at the borders).
+MHR's weights are made for its pose correctives, which the game doesn't apply: with them alone the shoulder caps
+stretched more than with the auto-rig (Meshy). The auto-rig's, on the other hand, give the breasts to the arms and
+the lowest spine bone, so with them on the chest the bust followed the arms down: it sagged. And MHR has the hands and
+fingers the auto-rig lacks. So each vertex takes a share of the auto-rig's weights: `shoulders` on the clavicles and
+upper arms, `trunk` on the pelvis, spine, neck and head, `rest` elsewhere (legs, forearms), none on the hands; the
+share follows MHR's own weights, so it fades smoothly at the borders.
 
-    python3 -I mhr_blend.py <mhr.json> <auto-rigged glb> <chest> <rest> <out.json> [<mesh glb>]
+    python3 -I mhr_blend.py <mhr.json> <auto-rigged glb> <shoulders> <trunk> <rest> <out.json> [<mesh glb>]
 
 The auto-rigged GLB may be another mesh of the same body (an earlier generation in the same pose and frame): give
 the skinned mesh as <mesh glb> and each of its vertices takes the weights of the nearest auto-rigged vertex.
 
-Shipped for Elin: chest 1, rest 0.5 (edge stretch p95 idle / aim / run 17 / 31 / 24 %, MHR alone 20 / 32 / 31; tried
-0/0, 1/0, 1/0.5, 1/1, 0.5/0.5).
+Shipped for Elin: 1 0 0.5 (with mhr_skin.py's spine placement: the bust's front profile within 2.4 cm of the
+source's in idle, the old chest-wide blend 2.6 cm and 9-13 cm low at rest; edge stretch p95 idle / aim / run
+20 / 33 / 29 %).
 """
 
 import base64
