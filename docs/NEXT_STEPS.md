@@ -13,6 +13,9 @@ our skeleton at load.
 **Gaps we keep working round in code:**
 - Fingers are straight in every clip; fists are closed procedurally.
 - No strafe clips; the legs are turned procedurally while aiming.
+- No rifle stance: long guns use `Pistol_Aim_Neutral` (square to the target); the chest is turned 26° more
+  procedurally (`bladeTorso`) and the left hand slides back along the handguard to within reach, so the support
+  elbow bends (~50-70°) instead of locking straight.
 - No bandaging or injecting clips; treatment reuses `Fixing_Kneeling`, `Interact` and `Consume`.
 - One pistol-style reload for every weapon.
 

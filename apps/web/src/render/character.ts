@@ -1865,6 +1865,10 @@ const tmpV3 = new THREE.Vector3();
 /** The butt's place from the right shoulder joint, in the character's frame (forward +Z, left +X): in towards the
  * chest, a touch forward, and the bore up at the cheek. */
 const SHOULDER_POCKET = new THREE.Vector3(0.0, 0.02, 0.06);
+/** How far the chest turns to the right with a long gun up (radians; the clip already turns it ~16°). */
+const BLADE = 0.45;
+/** The support hand stays within this share of the arm's reach (shoulder to wrist): the elbow bends. */
+const SUPPORT_REACH = 0.9;
 /** A pistol's grip held up, from the right shoulder joint: forward, in towards the middle, a touch low. */
 const PISTOL_AIM = new THREE.Vector3(0.15, -0.06, 0.46);
 /** A long gun carried at low ready: muzzle pitched down, turned in across the body (radians). */
@@ -1879,6 +1883,7 @@ const _palmM = new THREE.Matrix4();
 const _palmQ = new THREE.Quaternion();
 const _palmQ2 = new THREE.Quaternion();
 const [_rlX, _rlY, _rlZ, _rlD, _rlB, _rlR, _rlT, _rlF, _rlN] = Array.from({ length: 9 }, () => new THREE.Vector3());
+const [_rlS, _rlE, _rlW] = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
 /** Clip seconds of Fixing_Kneeling spent down on one knee. */
 const KNEEL_HOLD = [1.0, 4.0] as const;
 
@@ -3153,6 +3158,7 @@ export class CharacterView {
       this.yawSaved.length = 0;
       this.mixer.update(dt);
       this.twistLegs(a, dt, moving && !zombie && !sprint && !a.crouching ? along : null);
+      this.bladeTorso(dt);
       this.liftHead(dt);
     }
     this.placeHeld(a, dt);
@@ -3162,6 +3168,32 @@ export class CharacterView {
 
   private headLift = 0;
   private headBone: THREE.Bone | null | undefined;
+  private blade = 0;
+  private bladeBones: THREE.Bone[] | null = null;
+
+  /**
+   * A long gun up in the shoulder: the clip is a pistol stance, square to the target, and with the butt in the
+   * right shoulder the handguard was ~70 cm from the left shoulder, past the arm's reach: the support arm locked
+   * straight. Turn the chest to the right (bladed, as a rifle is held) so the left shoulder comes forward to the
+   * gun, the neck turning the face back to the target; restored next frame like the leg twist.
+   */
+  private bladeTorso(dt: number): void {
+    const goal = this.gunUp && !this.dead && this.heldKind === 'gun' && this.heldLen >= 0.4 ? 1 : 0;
+    this.blade += (goal - this.blade) * Math.min(1, dt * 8);
+    if (this.blade < 0.01) return;
+    const sk = this.skinned.skeleton;
+    this.bladeBones ??= ['spine_01', 'spine_02', 'spine_03', 'neck_01'].map((n) => sk.getBoneByName(n)).filter((b): b is THREE.Bone => !!b);
+    if (this.bladeBones.length < 4) return;
+    this.root.updateMatrixWorld(true);
+    const [s1, s2, s3, neck] = this.bladeBones as [THREE.Bone, THREE.Bone, THREE.Bone, THREE.Bone];
+    for (const b of this.bladeBones) this.yawSaved.push([b, b.quaternion.clone()]);
+    // Negative: about world up, the character's left (+x) swings forward (+z).
+    const t = -BLADE * this.blade;
+    yawBone(s1, t * 0.3);
+    yawBone(s2, t * 0.35);
+    yawBone(s3, t * 0.35);
+    yawBone(neck, -t * 0.8);
+  }
 
 
   /**
@@ -3387,6 +3419,26 @@ export class CharacterView {
       const gz = _rlZ.setFromMatrixColumn(h.matrixWorld, 2).normalize();
       // Palm up under the handguard, the fingers across it and forward, to close up round its far side.
       const fd = _ikS.copy(gx).multiplyScalar(-0.75).addScaledVector(gz, 0.65).normalize();
+      // Out of reach (a long handguard, a short arm): slide back along it, no further than a hand's width ahead of
+      // the right hand, until the wrist is within SUPPORT_REACH of the arm's length and the elbow bends.
+      const arm = this.armRig!.l;
+      const sh = arm.upper.getWorldPosition(_rlS);
+      const reach = SUPPORT_REACH * (sh.distanceTo(arm.lower.getWorldPosition(_rlE)) + _rlE.distanceTo(arm.hand.getWorldPosition(_rlW)));
+      const palm = arm.middle.getWorldPosition(_rlE).distanceTo(_rlW) * 0.6;
+      const room = Math.max(0, local.z - (this.heldGrip().z + 0.14));
+      const wristAt = (back: number) => _rlW.copy(target).addScaledVector(gz, -back).addScaledVector(fd, -palm).distanceTo(sh);
+      if (room > 0 && wristAt(0) > reach) {
+        let lo = 0;
+        let hi = room;
+        if (wristAt(hi) <= reach) {
+          for (let k = 0; k < 8; k++) {
+            const mid = (lo + hi) / 2;
+            if (wristAt(mid) > reach) lo = mid;
+            else hi = mid;
+          }
+        }
+        target.addScaledVector(gz, -hi);
+      }
       reachPalm(this.armRig!.l, target, fd, gy, pole('l'), this.supportW);
       this.curlFingers('l', this.supportW, WRAP_CURL);
     }
