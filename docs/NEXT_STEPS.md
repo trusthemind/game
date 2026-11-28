@@ -145,6 +145,12 @@ animations (others can be found). Open candidates, checked 2026-11-28:
   116 joints (twist upperarm01/02, lowerarm01/02, upperleg01/02, lowerleg01/02; shoulder01; 5 spine, 3 neck; jaw,
   tongue, eyes), 14 898 vertices, 52 ARKit morph targets + a jawOpen corrective, 2.4 MB. Edge stretch p95 in its
   own clips: reach up 11 %, arms crossed 13 %, fight stance 18 %, crouch 21 % (our MPFB body: idle 17, aim 28).
-  Open: our looks on it (skin, clothes, faces: its `reference-fit` fits a card to a reference mesh), animations
-  retargeted to its rig (owner: other animation sets are fine).
+  Skin (owner: keep the mannequin's body, take the skin from 3D renders / references, clothes later): two invented
+  references in neutral grey sports underwear (Higgsfield sheets ce3b21e1 woman, 18e498cb man; Tripo b20307d8,
+  ced6b534; 44 credits), `opensculptboy fit <handoff> --detail 0 --textures --texture-size 2048 --head-size 1024`:
+  fit 1.0 mm (woman) / 1.5 mm (man) mean, lips sealed, skin + head tile baked onto Anny's UVs; export with
+  `--eyes --lashes medium --teeth`: 40k triangles, 9-9.6 MB (to pack: textures 1024 / 512 WebP + meshopt). Local
+  only (/home/user/osb_out, refs/ai). Left: the bake smears skin and black into the underwear at the crotch
+  (repaint the underwear zone flat, or draw our underwear over it); in game: the Anny rig as our skeleton with the
+  animations retargeted to it (owner: other animation sets are fine).
 Mouth movement itself: later (owner, 2026-11-28).
