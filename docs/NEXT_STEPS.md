@@ -140,6 +140,11 @@ animations (others can be found). Open candidates, checked 2026-11-28:
   Plan: our skeleton (main bones as now) + these helper bones and their CC0 weights; the twist, deltoid and breast
   helpers driven procedurally from the animated bones, the jaw / lips later for the mouth. Data only, no third-party
   code to run.
-- Running OpenSculptBoy itself (pip install with PyTorch, or its prebuilt viewer page) was refused by this session's
-  safety checks: it needs the owner's explicit permission, or a run on the owner's machine.
+- OpenSculptBoy installed with the owner's permission (2026-11-28; venv /home/user/venvs/osb, not in the repo) and
+  exported: `opensculptboy export anny_f.glb --character card.json --bare --animation …` with `"rig": "anny-mouth"`:
+  116 joints (twist upperarm01/02, lowerarm01/02, upperleg01/02, lowerleg01/02; shoulder01; 5 spine, 3 neck; jaw,
+  tongue, eyes), 14 898 vertices, 52 ARKit morph targets + a jawOpen corrective, 2.4 MB. Edge stretch p95 in its
+  own clips: reach up 11 %, arms crossed 13 %, fight stance 18 %, crouch 21 % (our MPFB body: idle 17, aim 28).
+  Open: our looks on it (skin, clothes, faces: its `reference-fit` fits a card to a reference mesh), animations
+  retargeted to its rig (owner: other animation sets are fine).
 Mouth movement itself: later (owner, 2026-11-28).
