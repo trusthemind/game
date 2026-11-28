@@ -131,4 +131,15 @@ animations (others can be found). Open candidates, checked 2026-11-28:
   15 visemes, 48 FACS and ARKit blend shapes (2022): the NPCs' mouths can move as they are.
 - **NVIDIA SOMA-X** (https://github.com/NVlabs/SOMA-X): a canonical 77-joint rig with twist joints that unifies
   SMPL / MHR / Anny; licence and face to check.
+- **MakeHuman `default` rig, CC0** (MPFB2 data, also bundled in OpenSculptBoy: `src/anny/data/mpfb2/rigs/standard/`
+  `rig.default.json` + `weights.default.json`; also `game_engine` = our bone names, and `game_engine_with_breast`):
+  163 bones: twist (upperarm01/02, lowerarm01/02, upperleg01/02, lowerleg01/02), deltoid helper (shoulder01),
+  breasts, 5 spine + 3 neck bones, metacarpals, and the face (jaw, tongue, lips `oris*`, cheeks, brows, eyes). Weights
+  are per vertex of the MakeHuman base mesh (19 158), the mesh our MPFB bodies are made of: our GLB lost the vertex
+  order, but it keeps the base mesh's UVs, so the vertices match by UV; joints move with the vertices round them.
+  Plan: our skeleton (main bones as now) + these helper bones and their CC0 weights; the twist, deltoid and breast
+  helpers driven procedurally from the animated bones, the jaw / lips later for the mouth. Data only, no third-party
+  code to run.
+- Running OpenSculptBoy itself (pip install with PyTorch, or its prebuilt viewer page) was refused by this session's
+  safety checks: it needs the owner's explicit permission, or a run on the owner's machine.
 Mouth movement itself: later (owner, 2026-11-28).
