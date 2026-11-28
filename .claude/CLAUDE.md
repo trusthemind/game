@@ -2,6 +2,11 @@
 - **graphify** (`.claude/skills/graphify/SKILL.md`) - any input to knowledge graph. Trigger: `/graphify`
 When the user types `/graphify`, use the installed graphify skill or instructions before doing anything else.
 
+# Open work
+
+Agreed next steps live in `docs/NEXT_STEPS.md`. Read it before starting; update it in the same commit when you
+close or change an item.
+
 # Working on 3D visuals (fitting gear, characters, models)
 
 Visual work burned tokens fast and still fitted badly when it was done by eye: change a number, render a

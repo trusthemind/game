@@ -1,0 +1,59 @@
+# Next steps
+
+Open work agreed with the owner, newest first. Take an item, do it, and delete or update it here in the same
+commit. Several sessions work on this repo: `git fetch` first, and say in the commit which item you closed.
+
+## 1. Animations
+
+**State.** All 52 clips are Quaternius *Universal Animation Library 2* (CC0), merged into
+`apps/web/public/models/character.glb` (the female body shares them). No Mixamo animations are used. Mixamo shows
+up only as the skeleton of some Sketchfab bodies and clothes, which `apps/web/src/render/rebind.ts` carries onto
+our skeleton at load.
+
+**Gaps we keep working round in code:**
+- Fingers are straight in every clip; fists are closed procedurally.
+- No strafe clips; the legs are turned procedurally while aiming.
+- No bandaging or injecting clips; treatment reuses `Fixing_Kneeling`, `Interact` and `Consume`.
+- One pistol-style reload for every weapon.
+
+**Options:**
+1. **Mixamo** — the widest choice (strafes, rifle set, injured walk, reloads). Free and royalty-free in a game,
+   but you need an Adobe login and the raw animation files may not be redistributed on their own. This repo is
+   public and ships its models in it, so Mixamo files must not be committed here: either make the repo private,
+   or fetch the clips at build time from private storage. **Decision needed from the owner** (private repo?)
+   before any Mixamo file is downloaded. See also `tools/assets/mpfb-pilot/refs/BROWSE.md`.
+2. **Open sets** — Quaternius *Universal Animation Library 1* (CC0, same skeleton, more clips) and the CMU
+   motion-capture library. No licence questions, smaller choice. Run the `art-asset-intake` skill first.
+3. **Procedural** — keep filling gaps in code as with the fist and the leg turn.
+
+## 2. AI athletic body (male): neck and chest proportions
+
+The `ai3d` gates for `ai_body_m` warn: neck circumference P24 (limit P25) and chest P99 (ANSUR II), see
+`docs/art/AI3D_PIPELINE_AUDIT.md`. In game this reads as a bodybuilder's chest on a thin neck. Add neck girth to
+the sides and the nape (not under the jaw, see `tools/assets/mpfb-pilot/refs/NECK.md`), bring the chest down a
+little, re-run `ai3d check` / `report`. Use the `ai3d-fit` skill.
+
+## 3. Dark patch on the left knee
+
+All four bodies in `#charlab?view=shapes&presets=average,ai_athletic&armor=0&wear=` (m and f) show a dark
+patch on the left knee, like a seam or fold in the baked skin. Find whether it is the skin bake, a UV seam or
+normals, and fix it. Also: the male `messy` hairstyle looks lumpy at that distance.
+
+## 4. Elin hero bust: decide its use
+
+`apps/web/public/models/hero/elin_bust.glb` (40k triangles) only shows in the dev view
+`#charlab?view=hero&id=elin`. Decide with the owner: main menu, character portrait, or keep it as a demo.
+
+## 5. Port the gear fit report to the MPFB bodies
+
+Branch `fit-by-measurement` holds a numeric fit report (`tools/visual/fit.mjs`, `apps/web/src/dev/fitMetrics.ts`)
+and a cropped-screenshot helper (`tools/visual/shot.mjs`), written against the old UBC bodies. Port the tools only
+(not that branch's fitting code: `render/gearFit.ts` and `render/armIK.ts` replaced it), run them on helmets,
+armour, rigs, packs and grips on the MPFB bodies, and fix what comes out red. Rules: `.claude/CLAUDE.md`.
+
+## 6. Deploy the backend to Railway
+
+Ready to deploy (`server/Dockerfile` brings its own MongoDB; steps in `README.md`, "Deploying to Railway"), but
+no session has had Railway access. Either run it from the owner's machine (`claude remote-control` in the repo,
+Railway CLI logged in there), or add `RAILWAY_TOKEN` to the cloud environment. Then set `VITE_API_URL` in
+Vercel and run a gentle load test against production (`docs/loadtest.md`).
