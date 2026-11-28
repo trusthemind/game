@@ -793,3 +793,64 @@ export function gltfMeshNames(gltf: { scene: THREE.Object3D; parser: { associati
   });
   return out;
 }
+
+/**
+ * Re-skin meshes already carried onto our rest pose (fitToRest) with the weights of the body under them: each
+ * vertex blends the bones of the nearest body vertices (inverse distance, the four strongest kept). For a model
+ * whose own rig is coarse (an auto-rig: no fingers, stiff shoulders), it then bends like our body does, fingers
+ * and all. `bodyPts` are the body's vertices at rest in the same space as the meshes' (restPoints), in order.
+ */
+export function skinFromBody(meshes: THREE.SkinnedMesh[], bodyPts: THREE.Vector3[], body: THREE.SkinnedMesh): void {
+  const geo = (body.userData.neutralGeo as THREE.BufferGeometry | undefined) ?? body.geometry;
+  const bi = geo.attributes.skinIndex!;
+  const bw = geo.attributes.skinWeight!;
+  const CELL = 0.03;
+  const key = (x: number, y: number, z: number) => `${x},${y},${z}`;
+  const grid = new Map<string, number[]>();
+  bodyPts.forEach((p, i) => {
+    const k = key(Math.floor(p.x / CELL), Math.floor(p.y / CELL), Math.floor(p.z / CELL));
+    let c = grid.get(k);
+    if (!c) grid.set(k, (c = []));
+    c.push(i);
+  });
+  const near = (p: THREE.Vector3, n: number): [number, number][] => {
+    const cx = Math.floor(p.x / CELL);
+    const cy = Math.floor(p.y / CELL);
+    const cz = Math.floor(p.z / CELL);
+    for (let r = 1; r <= 6; r++) {
+      const found: [number, number][] = [];
+      for (let dx = -r; dx <= r; dx++)
+        for (let dy = -r; dy <= r; dy++)
+          for (let dz = -r; dz <= r; dz++)
+            for (const i of grid.get(key(cx + dx, cy + dy, cz + dz)) ?? []) found.push([i, bodyPts[i]!.distanceToSquared(p)]);
+      if (found.length >= n) return found.sort((a, b) => a[1] - b[1]).slice(0, n);
+    }
+    return [];
+  };
+  const p = new THREE.Vector3();
+  for (const m of meshes) {
+    const pos = m.geometry.attributes.position!;
+    const si = new Uint16Array(pos.count * 4);
+    const sw = new Float32Array(pos.count * 4);
+    for (let v = 0; v < pos.count; v++) {
+      p.fromBufferAttribute(pos, v);
+      const acc = new Map<number, number>();
+      for (const [i, d2] of near(p, 4)) {
+        const f = 1 / (Math.sqrt(d2) + 0.005);
+        for (let c = 0; c < 4; c++) {
+          const w = bw.getComponent(i, c);
+          if (w) acc.set(bi.getComponent(i, c), (acc.get(bi.getComponent(i, c)) ?? 0) + w * f);
+        }
+      }
+      const top = [...acc].sort((a, b) => b[1] - a[1]).slice(0, 4);
+      const sum = top.reduce((s, [, w]) => s + w, 0) || 1;
+      top.forEach(([b, w], c) => {
+        si[v * 4 + c] = b;
+        sw[v * 4 + c] = w / sum;
+      });
+      if (!top.length) sw[v * 4] = 1;
+    }
+    m.geometry.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(si, 4));
+    m.geometry.setAttribute('skinWeight', new THREE.Float32BufferAttribute(sw, 4));
+  }
+}

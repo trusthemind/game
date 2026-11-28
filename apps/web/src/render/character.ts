@@ -30,7 +30,7 @@ import {
 import { attachSkinned, cloneHuman, pelvisRetarget, type HumanParts } from './human';
 import { HERO_HEADS, loadHeroHead } from './heroHead';
 import { clearShapedGeometries, trimShapedGeometries, heightFactor, restPoints, shapeKey, shapeMesh, ShapeField, withNeutral, type BodyShape, type FaceShape } from './bodyShape';
-import { clearFittedGeometries, fitToRest, gltfMeshNames } from './rebind';
+import { clearFittedGeometries, fitToRest, gltfMeshNames, skinFromBody } from './rebind';
 import { beardGeometry, buildUnderlay, disposeHairGen, hairGenMaterial, hairGeometry as proceduralHair, hairUnderlay, UNDERLAY_GLSL, type HeadClip } from './hairGen';
 import { BEARD_SPECS, GLB_HAIR, HAIR_SPECS } from './hairStyles';
 import { ASSET_HAIR, assetHairGeometry, assetHairLoaded, assetHairMaterial, disposeAssetHair, loadAssetHair } from './assetHair';
@@ -2222,6 +2222,8 @@ export class CharacterView {
             () => true,
             `${id}|hero|${this.look.sex}`,
           );
+          // Its own auto-rig is coarse (no fingers, stiff shoulders): it bends with our body's weights instead.
+          if (!location.hash.includes('heroskin=meshy')) skinFromBody(meshes, restPoints(human.body, this.model), human.body);
           for (const m of meshes) {
             m.castShadow = this.shadows;
             m.frustumCulled = false;
