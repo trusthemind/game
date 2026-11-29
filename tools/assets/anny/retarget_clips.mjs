@@ -103,6 +103,20 @@ src.scene.updateMatrixWorld(true);
 for (const b of HOLD) aligned.set(b, tNeutral.get('local:' + b.name));
 for (const [t, p] of pairs) if (TRUNK.has(t.name)) { p.oRest.copy(oNeutral.get(t.name)); p.tRest.copy(tNeutral.get(t.name)); }
 const tPel = T.getBoneByName('pelvis'), uPel = U.getBoneByName('pelvis'), uRoot = U.getBoneByName('root');
+// The upper arms and their twist bones: the arm's axis (towards the twist bone) in the upper arm's rest frame.
+const upperTwist = new Map(), twistOf_child = new Map();
+for (const sd of ['l', 'r']) {
+  const u = T.getBoneByName('upperarm_' + sd), t = T.getBoneByName('upperarm_twist_01_' + sd);
+  if (!u || !t || t.parent !== u) continue;
+  const e = { axis: t.position.clone().normalize(), pending: null };
+  upperTwist.set(u, e); twistOf_child.set(t, e);
+}
+// The deltoid helpers: [their clavicle's pair, their upper arm's pair, their world turn at the aligned rest].
+const shoulder = new Map();
+for (const sd of ['l', 'r']) {
+  const h = T.getBoneByName('clavicle_out_' + sd), c = T.getBoneByName('clavicle_' + sd), u = T.getBoneByName('upperarm_' + sd);
+  if (h && pairs.get(c) && pairs.get(u)) shoulder.set(h, { c: pairs.get(c), u: pairs.get(u), rest: h.getWorldQuaternion(new THREE.Quaternion()) });
+}
 const tPelRest = tPel.position.clone();
 const uPelRest = wp(uPel);
 const k = wp(tPel).y / Math.max(1e-3, uPelRest.y);
@@ -153,6 +167,31 @@ for (const clip of src.animations) {
         wq(p.o, q).multiply(pq.copy(p.oRest).invert()).multiply(p.tRest);
         target.set(b, q.clone());
         b.quaternion.copy(wq(b.parent, pq).invert().multiply(q));
+        // The upper arm's roll about itself, half of it moved down to its twist bone (mid-arm): taken whole at the
+        // shoulder, the skin there wrung (the UAL idle rolls the right arm ~40 deg: edges stretched 2.3x there).
+        const ua = upperTwist.get(b);
+        if (ua) {
+          const r = aligned.get(b).clone().invert().multiply(b.quaternion);
+          const tw = twistOf(r, ua.axis), half = new THREE.Quaternion().slerp(tw, 0.5);
+          const swing = r.clone().multiply(tw.clone().invert());
+          b.quaternion.copy(aligned.get(b)).multiply(swing).multiply(half);
+          ua.pending = half;
+        }
+      } else if (shoulder.has(b)) {
+        // The deltoid helper (MakeHuman shoulder01, between the clavicle and the upper arm; the shoulder's cap is
+        // weighted to it): half-way between the clavicle's turn and the upper arm's, as engines drive it. Held at
+        // its rest it stayed behind as the arm came forward to aim: a hump over the shoulder.
+        const { c, u, rest } = shoulder.get(b);
+        const dC = wq(c.o, new THREE.Quaternion()).multiply(c.oRest.clone().invert());
+        const dU = wq(u.o, new THREE.Quaternion()).multiply(u.oRest.clone().invert());
+        const w = dC.slerp(dU, 0.5).multiply(rest);
+        b.quaternion.copy(wq(b.parent, pq).invert().multiply(w));
+      } else if (twistOf_child.has(b)) {
+        // The upper arm's twist bone: the other half of its roll (the same axis, in its own frame).
+        const ua = twistOf_child.get(b);
+        const ax = ua.axis.clone().applyQuaternion(aligned.get(b).clone().invert());
+        const ang = 2 * Math.acos(Math.min(1, Math.abs(ua.pending?.w ?? 1))) * Math.sign((ua.pending ? ua.pending.x * ua.axis.x + ua.pending.y * ua.axis.y + ua.pending.z * ua.axis.z : 0) || 1);
+        b.quaternion.copy(aligned.get(b)).multiply(new THREE.Quaternion().setFromAxisAngle(ax, ang));
       } else b.quaternion.copy(aligned.get(b));
       if (b === tPel) b.position.copy(tPelRest).add(up.clone().sub(uPelRest).multiplyScalar(k));
       b.updateWorldMatrix(false, false);

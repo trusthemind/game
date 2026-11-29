@@ -849,7 +849,7 @@ function CharLabScene() {
         at.y += dy;
         // (`r…`: the same views turned with the figure, which a stance or clip may have yawed: a true profile / 3/4)
         const rel = mode.startsWith('r');
-        const d = ({ front: [0, 0.1, 1], back: [0, 0.1, -1], side: [1, 0.15, 0.6], profile: [1, 0.02, 0], q34: [0.75, 0.08, 0.75], top: [0, 1.73, 1], q: [0.7, 0.6, 0.7] } as Record<string, number[]>)[rel ? mode.slice(1) : mode] ?? [0, 0, 1];
+        const d = ({ front: [0, 0.1, 1], back: [0, 0.1, -1], side: [1, 0.15, 0.6], profile: [1, 0.02, 0], q34: [0.75, 0.08, 0.75], top: [0, 1.73, 1], q: [0.7, 0.6, 0.7], sideR: [-1, 0.15, 0.6], q34R: [-0.75, 0.08, 0.75], backR: [-0.7, 0.3, -0.7] } as Record<string, number[]>)[rel ? mode.slice(1) : mode] ?? [0, 0, 1];
         const n = new THREE.Vector3(d[0], d[1], d[2]).normalize().multiplyScalar(dist);
         if (rel) {
           let hips: THREE.Object3D | undefined;

@@ -88,6 +88,48 @@ for (let i = 0; i < tp.count; i++) {
   const top = [...acc].sort((a, b) => b[1] - a[1]).slice(0, 4), s = top.reduce((a, t) => a + t[1], 0) || 1;
   top.forEach(([b, v], c) => { SI[i * 4 + c] = b; SW[i * 4 + c] = v / s; });
 }
+// Smoothed over the mesh where the arm's bones and the trunk's meet (the armpit, the shoulder): taken from the
+// nearest Anny skin alone, neighbours there mixed them in quite different shares, and as the arm moved off the body
+// the skin between them tore (edges up to 5.5x their length).
+{
+  const nb = Array.from({ length: tp.count }, () => new Set());
+  const ix = geo.index.array;
+  for (let t = 0; t < ix.length; t += 3) for (let e = 0; e < 3; e++) { nb[ix[t + e]].add(ix[t + (e + 1) % 3]); nb[ix[t + (e + 1) % 3]].add(ix[t + e]); }
+  const arm = new Set(sk.bones.map((b, i) => (/upperarm|lowerarm|shoulder|clavicle/i.test(b.name) ? i : -1)).filter((i) => i >= 0));
+  const trunk = new Set(sk.bones.map((b, i) => (/^spine|^neck|^root$|^pelvis/i.test(b.name) ? i : -1)).filter((i) => i >= 0));
+  const mixed = new Uint8Array(tp.count);
+  for (let i = 0; i < tp.count; i++) { let a = 0, t = 0; for (let c = 0; c < 4; c++) { if (arm.has(SI[i * 4 + c])) a += SW[i * 4 + c]; if (trunk.has(SI[i * 4 + c])) t += SW[i * 4 + c]; } if (a > 0.05 && t > 0.05) mixed[i] = 1; }
+  // ... and two rings round them.
+  for (let r = 0; r < 2; r++) { const m2 = mixed.slice(); for (let i = 0; i < tp.count; i++) if (mixed[i]) for (const j of nb[i]) m2[j] = 1; mixed.set(m2); }
+  const W = Array.from({ length: tp.count }, (_, i) => { const m = new Map(); for (let c = 0; c < 4; c++) if (SW[i * 4 + c]) m.set(SI[i * 4 + c], SW[i * 4 + c]); return m; });
+  for (let it = 0; it < 10; it++) {
+    const next = W.map((m) => m);
+    for (let i = 0; i < tp.count; i++) {
+      if (!mixed[i]) continue;
+      const acc = new Map(); let n = 1;
+      for (const [b, w] of W[i]) acc.set(b, w);
+      for (const j of nb[i]) { n++; for (const [b, w] of W[j]) acc.set(b, (acc.get(b) ?? 0) + w); }
+      for (const [b, w] of acc) acc.set(b, w / n);
+      next[i] = acc;
+    }
+    for (let i = 0; i < tp.count; i++) W[i] = next[i];
+  }
+  // One set of weights per position: the uv seams split vertices, and their two sides (different neighbours) had
+  // come out apart: the skin cracked open along the seams.
+  const byPos = new Map();
+  for (let i = 0; i < tp.count; i++) { const k = [tp.getX(i), tp.getY(i), tp.getZ(i)].map((x) => Math.round(x * 1e5)).join(','); (byPos.get(k) ?? byPos.set(k, []).get(k)).push(i); }
+  for (const grp of byPos.values()) {
+    if (grp.length < 2 || !grp.some((i) => mixed[i])) continue;
+    const acc = new Map();
+    for (const i of grp) for (const [b, w] of W[i]) acc.set(b, (acc.get(b) ?? 0) + w / grp.length);
+    for (const i of grp) (W[i] = acc), (mixed[i] = 1);
+  }
+  for (let i = 0; i < tp.count; i++) {
+    if (!mixed[i]) continue;
+    const top = [...W[i]].sort((a, b) => b[1] - a[1]).slice(0, 4), s = top.reduce((a, t) => a + t[1], 0) || 1;
+    for (let c = 0; c < 4; c++) { SI[i * 4 + c] = top[c] ? top[c][0] : 0; SW[i * 4 + c] = top[c] ? top[c][1] / s : 0; }
+  }
+}
 geo.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(SI, 4));
 geo.setAttribute('skinWeight', new THREE.Float32BufferAttribute(SW, 4));
 dists.sort((a, b) => a - b);
