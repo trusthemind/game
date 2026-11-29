@@ -436,6 +436,34 @@ for (let pass = 0; pass < 64; pass++) {
     }
   }
 }
+// The woman's nipples and areolae: her bake has the reference's sports bra over them. At each breast's apex (the
+// skin furthest forward, left and right, between spine_02 and the neck), an areola (~1.9 cm) and its nipple
+// (~0.5 cm), the skin's own colour darkened, soft-edged, on the nude map by distance on the surface (3D).
+if (!MALE) {
+  const apex = [1, -1].map((side) => {
+    let best = -1, bz = -Infinity;
+    for (let i = 0; i < VA.n; i++) {
+      if (!VA.body[i]) continue;
+      const x = VA.pos[i * 3], y = VA.pos[i * 3 + 1], z = VA.pos[i * 3 + 2], dx = (x - P0.x) * side;
+      if (y < yA[4] || y > yA[6] || dx < 0.03 * KK || dx > 0.2 * KK) continue;
+      if (z > bz) (bz = z), (best = i);
+    }
+    return best >= 0 ? new THREE.Vector3(VA.pos[best * 3], VA.pos[best * 3 + 1], VA.pos[best * 3 + 2]) : null;
+  });
+  const rA = 0.019 * KK, rN = 0.005 * KK, q = new THREE.Vector3();
+  for (let i = 0; i < S * S; i++) {
+    if (!onBody(i)) continue;
+    q.set(posAt[i * 3], posAt[i * 3 + 1], posAt[i * 3 + 2]);
+    for (const a of apex) {
+      if (!a) continue;
+      const d = q.distanceTo(a);
+      if (d > rA * 1.15) continue;
+      const ka = 1 - THREE.MathUtils.smoothstep(d, rA * 0.75, rA * 1.15), kn = 1 - THREE.MathUtils.smoothstep(d, rN * 0.7, rN * 1.2);
+      const f = [1 - ka * 0.24 - kn * 0.1, 1 - ka * 0.38 - kn * 0.12, 1 - ka * 0.4 - kn * 0.12];
+      for (let k = 0; k < 3; k++) out.data[i * 4 + k] = out.data[i * 4 + k] * f[k];
+    }
+  }
+}
 const b64 = async (im) => {
   const c = new OffscreenCanvas(im.width, im.height);
   c.getContext('2d').putImageData(im, 0, 0);
@@ -556,7 +584,24 @@ const carry = (m, kind) => {
     if (w === undefined) weld.set(key, (w = P.length)), P.push(a);
     remap[i] = w;
   }
-  const index = Array.from(m.geometry.index.array, (i) => remap[i]);
+  let index = Array.from(m.geometry.index.array, (i) => remap[i]);
+  if (kind === 'anatomy') {
+    // One subdivision (each triangle into four at its edges' midpoints) and Taubin smoothing (no shrinking), the
+    // open edge where it meets the body held: the MPFB pieces are a few hundred faceted triangles.
+    const mid = new Map(), ni = [];
+    const m2 = (a, b) => { const k = a < b ? a + '|' + b : b + '|' + a; let v = mid.get(k); if (v === undefined) { v = P.length; P.push([0, 1, 2].map((c) => (P[a][c] + P[b][c]) / 2)); mid.set(k, v); } return v; };
+    for (let t = 0; t < index.length; t += 3) { const [a, b, c] = [index[t], index[t + 1], index[t + 2]], ab = m2(a, b), bc = m2(b, c), ca = m2(c, a); ni.push(a, ab, ca, ab, b, bc, ca, bc, c, ab, bc, ca); }
+    index = ni;
+    const nb = Array.from({ length: P.length }, () => new Set()), edges = new Map();
+    for (let t = 0; t < index.length; t += 3) for (let e = 0; e < 3; e++) { const a = index[t + e], b = index[t + (e + 1) % 3]; nb[a].add(b); nb[b].add(a); const k = a < b ? a + '|' + b : b + '|' + a; edges.set(k, (edges.get(k) ?? 0) + 1); }
+    const fixed = new Uint8Array(P.length);
+    for (const [k, n] of edges) if (n === 1) for (const v of k.split('|')) fixed[+v] = 1;
+    for (let it = 0; it < 20; it++) {
+      const f = it % 2 ? -0.53 : 0.5, next = P.map((p) => p.slice());
+      for (let i = 0; i < P.length; i++) { if (fixed[i] || !nb[i].size) continue; const c = [0, 0, 0]; for (const j of nb[i]) for (let k = 0; k < 3; k++) c[k] += P[j][k] / nb[i].size; for (let k = 0; k < 3; k++) next[i][k] = P[i][k] + f * (c[k] - P[i][k]); }
+      for (let i = 0; i < P.length; i++) P[i] = next[i];
+    }
+  }
   const near = P.map((a) => nearA(a[0], a[1], a[2]));
   const off = (a, n) => (a[0] - VA.pos[n * 3]) * norA.getX(n) + (a[1] - VA.pos[n * 3 + 1]) * norA.getY(n) + (a[2] - VA.pos[n * 3 + 2]) * norA.getZ(n);
   let scaled = 1;
