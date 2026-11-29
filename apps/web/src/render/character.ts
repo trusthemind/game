@@ -1380,7 +1380,7 @@ function humanBodyMaterial(
             int f1 = f0 == 15 ? 0 : f0 + 1;
             if (uHide[5] > 0.5 && vCutB.y < mix(uBootCut[fs * 16 + f0], uBootCut[fs * 16 + f1], fract(ft))) discard;
           } else for (int i = 0; i < 9; i++) if (i == ri && uHide[i] > 0.5) discard;
-          ${ANNY_SKELETON ? '/* The Anny skin has its underwear baked in, grey: untinted (skin is far more saturated). */ { vec3 c0 = diffuseColor.rgb; float mx = max(c0.r, max(c0.g, c0.b)); float sat = (mx - min(c0.r, min(c0.g, c0.b))) / max(mx, 1e-4); diffuseColor.rgb = mix(c0, c0 / uSkinTint, smoothstep(0.42, 0.25, sat)); }' : ''}
+          ${ANNY_SKELETON ? '/* The Anny skin has its underwear baked in, marked by alpha 0.5 (tools/assets/anny/nude_skin.mjs): not tinted. */ { float cl = 1.0 - smoothstep(0.6, 0.9, diffuseColor.a); diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb / uSkinTint, cl); diffuseColor.a = 1.0; }' : ''}
           diffuseColor.rgb = min(diffuseColor.rgb * uSkinTint${aiU ? ' * mix(vec3(1.0), texture2D(uAiC, vMapUv).rgb * 2.0, uAiW)' : ''}, vec3(1.0));
           ${SCULPT ? `#ifdef USE_MAP\n${SCULPT_SKIN_GLSL}\n#endif` : ''}
           ${idU ? `if (int(vRegion + 0.5) == 0) {${SCULPT ? FACE_ID_GLSL.replace('texture2D(uIdFace, (cr + tq) / uIdGrid)', 'texture2D(uIdFace, (cr + tq) / uIdGrid, 2.0)').replace('idRatio += s.rgb * 2.0 * w;', 'idRatio += mix(vec3(0.5), s.rgb, 0.6) * 2.0 * w;') : FACE_ID_GLSL}}` : ''}

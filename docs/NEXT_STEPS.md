@@ -177,10 +177,12 @@ Left:
   their rest (drive them like `driveHelpers` if the shoulders pinch).
 - The 'nude (adults only)' setting on the Anny bodies (2026-11-29): render/annyNude.ts swaps in maps without the
   underwear and the MPFB anatomy pieces carried onto Anny (tools/assets/anny/nude_skin.mjs, run after
-  build_human.mjs; it also repaints the bake's pale halo round the underwear in the bodies' own map). Left: the
-  dark ragged edge under the woman's bra and the blotchy bake on the thighs (outside what it repaints); the former
-  shorts area is a little darker in light than the belly (its relief is the cloth's: the fit was to a reference in
-  underwear; smoothing it or swapping in the parametric body was tried and looked worse).
+  build_human.mjs). It also redoes the bodies' everyday skin to match the reference (tools/assets/mpfb-pilot/refs/ai/
+  sheets_skin): the underwear rebuilt by the body's shape (straight waistband, even leg openings, the bra's lower
+  edge), the thighs' blotches out, the normal map flat over the legs and round the underwear (the bake's carried the
+  reference's cloth: most of the blotches were its false slopes). Left: the man's belly just above the waistband has
+  lost some relief (flattened 30 texels above it), a faint dark trail below his navel; the shorts' relief is still in
+  the mesh (smoothing it or swapping in the parametric body was tried and looked worse).
 - The e2e smoke test fails before and after this change: the character editor opens after "Start" and covers
   "Deploy" (Save it first).
 

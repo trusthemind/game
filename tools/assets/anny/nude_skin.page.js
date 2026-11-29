@@ -154,6 +154,8 @@ for (let i = 0; i < S * S; i++) {
 }
 // Texel → raw position, over the trunk's and thighs' triangles (its own position on each texel they cover).
 const posAt = new Float32Array(S * S * 3).fill(NaN);
+/** The texel's triangle is the trunk's or a leg's (no arm, hand or head bone among its vertices'). */
+const bodyTex = new Uint8Array(S * S);
 const uvPx = (i) => { const w = new THREE.Vector3(uvA.getX(i), uvA.getY(i), 1).applyMatrix3(uvMatA); return [w.x * S, w.y * S]; };
 for (let t = 0; t < idxA.length; t += 3) {
   const ids = [idxA[t], idxA[t + 1], idxA[t + 2]];
@@ -173,6 +175,7 @@ for (let t = 0; t < idxA.length; t += 3) {
       const l2 = 1 - l0 - l1;
       if (l0 < -0.02 || l1 < -0.02 || l2 < -0.02) continue;
       const o = (py * S + px) * 3;
+      bodyTex[py * S + px] = ids.every((i) => VA.body[i]) ? 1 : 0;
       for (let c = 0; c < 3; c++) posAt[o + c] = VA.pos[ids[0] * 3 + c] * l0 + VA.pos[ids[1] * 3 + c] * l1 + VA.pos[ids[2] * 3 + c] * l2;
     }
 }
@@ -213,11 +216,70 @@ for (let i = 0; i < S * S; i++) if (dc[i] >= 1 && dc[i] <= 40 && !cloth[i] && (d
 halo = grow(halo, 2);
 for (let i = 0; i < S * S; i++) if (dc[i] > 42 || dc[i] === 0) halo[i] = 0;
 
+// ── The underwear by the body's shape, as the reference wears it (a matte grey sports set with straight edges):
+// the bake's is ragged, and where the reference's boxer legs baked brown rather than grey it left dark blotches on
+// the thighs. Waistband: round the trunk, at each angle the top of the cloth there (85th percentile), smoothed
+// round; leg openings: per leg, one height, from the cloth and the dark blotches on it (10th percentile), held to
+// the reference's (the man's boxer briefs 20-45 % of the way from hip to knee, the woman's shorts 5-25 %); the
+// woman's bra: its lower edge the same way, its top and straps as baked.
+const MALE = new URLSearchParams(location.search).get('sex') === 'm';
+const P0 = joint(A, 'pelvis'), hipL = joint(A, 'thigh_l'), hipR = joint(A, 'thigh_r'), kneeL = joint(A, 'calf_l'), kneeR = joint(A, 'calf_r');
+const hipY = (hipL.y + hipR.y) / 2, kneeY = (kneeL.y + kneeR.y) / 2, midTorso = (yA[3] + yA[4]) / 2, KK = yA[6] - yA[0];
+const legAxis = (y, side) => { const h = side > 0 ? hipL : hipR, k = side > 0 ? kneeL : kneeR, t = (h.y - y) / Math.max(1e-6, h.y - k.y); return [h.x + (k.x - h.x) * t, h.z + (k.z - h.z) * t]; };
+const NB = 24;
+const part = new Int8Array(S * S); // 0 off, 1 trunk, 2 left leg, 3 right leg
+const ang = new Float32Array(S * S);
+for (let i = 0; i < S * S; i++) {
+  if (!onBody(i)) continue;
+  const x = posAt[i * 3], y = posAt[i * 3 + 1], z = posAt[i * 3 + 2];
+  if (y < hipY) {
+    const side = Math.sign(x - P0.x) || 1, [ax, az] = legAxis(y, side);
+    if (Math.hypot(x - ax, z - az) < 0.16 * KK) { part[i] = side > 0 ? 2 : 3; ang[i] = Math.atan2(z - az, x - ax); continue; }
+  }
+  part[i] = 1; ang[i] = Math.atan2(z - P0.z, x - P0.x);
+}
+const bin = (a) => Math.min(NB - 1, Math.floor(((a + Math.PI) / (2 * Math.PI)) * NB));
+const profile = (pick, q) => {
+  const bins = Array.from({ length: NB }, () => []);
+  for (let i = 0; i < S * S; i++) if (pick(i)) bins[bin(ang[i])].push(posAt[i * 3 + 1]);
+  let v = bins.map((b) => (b.length > 20 ? (b.sort((x, y) => x - y), b[Math.floor(q * (b.length - 1))]) : NaN));
+  for (let r = 0; r < NB; r++) if (Number.isNaN(v[r])) { for (let d = 1; d < NB; d++) { const a = v[(r + d) % NB], b = v[(r - d + NB) % NB]; if (!Number.isNaN(a) || !Number.isNaN(b)) { v[r] = Number.isNaN(a) ? b : Number.isNaN(b) ? a : (a + b) / 2; break; } } }
+  for (let it = 0; it < 4; it++) v = v.map((x, r) => (v[(r + NB - 1) % NB] + 2 * x + v[(r + 1) % NB]) / 4);
+  return (a) => { const f = ((a + Math.PI) / (2 * Math.PI)) * NB - 0.5, r0 = ((Math.floor(f) % NB) + NB) % NB, t = f - Math.floor(f); return v[r0] * (1 - t) + v[(r0 + 1) % NB] * t; };
+};
+const waist = profile((i) => core[i] && part[i] === 1 && posAt[i * 3 + 1] < midTorso, 0.85);
+const legH = [2, 3].map((pp) => {
+  const ys = [];
+  for (let i = 0; i < S * S; i++) if (part[i] === pp && posAt[i * 3 + 1] > kneeY && (core[i] || lum(i) < Lf * 0.85)) ys.push(posAt[i * 3 + 1]);
+  ys.sort((a, b) => a - b);
+  const [f0, f1] = MALE ? [0.2, 0.45] : [0.05, 0.25];
+  const y = ys.length ? ys[Math.floor(0.1 * (ys.length - 1))] : hipY - f0 * (hipY - kneeY);
+  return Math.min(hipY - f0 * (hipY - kneeY), Math.max(hipY - f1 * (hipY - kneeY), y));
+});
+const upperCloth = (i) => core[i] && part[i] === 1 && posAt[i * 3 + 1] >= midTorso;
+let nUpper = 0; for (let i = 0; i < S * S; i++) if (upperCloth(i)) nUpper++;
+const braLow = nUpper > 500 ? profile(upperCloth, 0.1) : null;
+const garment = new Uint8Array(S * S);
+for (let i = 0; i < S * S; i++) {
+  if (!part[i]) continue;
+  const y = posAt[i * 3 + 1];
+  if (part[i] === 1 && y < waist(ang[i])) garment[i] = 1;
+  else if (part[i] >= 2 && y > legH[part[i] - 2]) garment[i] = 1;
+  else if (braLow && part[i] === 1) { const lo = braLow(ang[i]); if ((upperCloth(i) && y >= lo) || (bodyTex[i] && y >= lo && y <= lo + 0.035 * KK)) garment[i] = 1; }
+}
+// Blotches the bake left on the belly and thighs (much darker or lighter than the skin), outside the underwear.
+const blotch = new Uint8Array(S * S);
+for (let i = 0; i < S * S; i++) if (part[i] && !garment[i] && posAt[i * 3 + 1] > kneeY && posAt[i * 3 + 1] < yA[4] && Math.abs(lum(i) - Lf) > Lf * 0.15) blotch[i] = 1;
+const need = new Uint8Array(S * S);
+for (let i = 0; i < S * S; i++) need[i] = garment[i] || core[i] || halo[i] || blotch[i] ? 1 : 0;
+// The cloth's colour: the median of the baked cloth's.
+const clothRGB = (() => { const c = [[], [], []]; for (let i = 0; i < S * S; i++) if (core[i] && garment[i]) for (let k = 0; k < 3; k++) c[k].push(imA.data[i * 4 + k]); return c.map((a) => (a.sort((x, y) => x - y), a[a.length >> 1] ?? 110)); })();
+
 // ── The MPFB skin for those texels, tone-matched on Anny's own skin further out (not the halo).
 const take = new Float32Array(S * S * 3).fill(NaN);
 let sA = [0, 0, 0], sM = [0, 0, 0], nR = 0;
 for (let i = 0; i < S * S; i++) {
-  if (dc[i] > 70 || !onBody(i)) continue;
+  if ((dc[i] > 70 && !need[i]) || !onBody(i)) continue;
   const m = toM(posAt[i * 3], posAt[i * 3 + 1], posAt[i * 3 + 2]);
   const uv = uvAt(m[0], m[1], m[2]);
   if (!uv) continue;
@@ -312,13 +374,48 @@ const repaint = (mask, keep) => {
   }
   return [o, n, dist];
 };
-const nudeMask = new Uint8Array(S * S);
-for (let i = 0; i < S * S; i++) nudeMask[i] = core[i] || halo[i] ? 1 : 0;
-const [out, changed, dist] = repaint(nudeMask, null);
-// The everyday skin (the underwear on): only the halo, the cloth kept.
-const [dressed, haloN] = repaint(halo, cloth);
+const [out, changed, dist] = repaint(need, null);
+// The everyday skin (the underwear on): skin wherever it isn't (the halo, the blotches, the ragged cloth past the
+// clean edges), and the underwear in one flat matte grey within them.
+const skinFix = new Uint8Array(S * S);
+for (let i = 0; i < S * S; i++) skinFix[i] = need[i] && !garment[i] ? 1 : 0;
+const [dressed, haloN] = repaint(skinFix, garment);
+// (A lighter grey than the baked cloth's median, as the reference's reads: that one is in its shadow.)
+// Its alpha 128 marks it as cloth for the skin shader (render/character.ts: not tinted with the skin); the rest 255.
+for (let i = 0; i < S * S; i++) {
+  dressed.data[i * 4 + 3] = garment[i] ? 128 : 255;
+  out.data[i * 4 + 3] = 255;
+  if (garment[i]) for (let k = 0; k < 3; k++) dressed.data[i * 4 + k] = Math.min(255, clothRGB[k] * 1.25);
+}
+// The legs below the underwear: the bake's broad blotches out (the reference's thighs baked patchy where its
+// surface and Anny's parted), its fine detail kept: each texel scaled by how far the skin round it (24 texels)
+// is from the skin's tone.
+{
+  const R = 24, w = new Float32Array(S * S), acc = new Float32Array(S * S * 3);
+  for (let i = 0; i < S * S; i++) if (part[i] >= 2 && !garment[i]) { w[i] = 1; for (let k = 0; k < 3; k++) acc[i * 3 + k] = imA.data[i * 4 + k]; }
+  const box = (src, ch) => {
+    const t = new Float32Array(S * S * ch), o2 = new Float32Array(S * S * ch);
+    for (let y = 0; y < S; y++) { const a = new Float64Array(ch); for (let x = -R; x < S; x++) { if (x + R < S) for (let k = 0; k < ch; k++) a[k] += src[(y * S + x + R) * ch + k]; if (x - R - 1 >= 0) for (let k = 0; k < ch; k++) a[k] -= src[(y * S + x - R - 1) * ch + k]; if (x >= 0) for (let k = 0; k < ch; k++) t[(y * S + x) * ch + k] = a[k]; } }
+    for (let x = 0; x < S; x++) { const a = new Float64Array(ch); for (let y = -R; y < S; y++) { if (y + R < S) for (let k = 0; k < ch; k++) a[k] += t[((y + R) * S + x) * ch + k]; if (y - R - 1 >= 0) for (let k = 0; k < ch; k++) a[k] -= t[((y - R - 1) * S + x) * ch + k]; if (y >= 0) for (let k = 0; k < ch; k++) o2[(y * S + x) * ch + k] = a[k]; } }
+    return o2;
+  };
+  const bw = box(w, 1), bc = box(acc, 3);
+  // (The legs' own tone, their blotches left out: the belly's made the thighs paler than the knees.)
+  const tone = (() => {
+    const ls = []; for (let i = 0; i < S * S; i++) if (w[i]) ls.push(lum(i));
+    ls.sort((a, b) => a - b); const Lm = ls[ls.length >> 1] ?? Lf;
+    const m = [0, 0, 0]; let c = 0; for (let i = 0; i < S * S; i++) if (w[i] && Math.abs(lum(i) - Lm) < Lm * 0.08) { for (let k = 0; k < 3; k++) m[k] += imA.data[i * 4 + k]; c++; }
+    return m.map((v) => v / Math.max(1, c));
+  })();
+  for (const im of [dressed, out])
+    for (let i = 0; i < S * S; i++) {
+      if (!w[i] || bw[i] < 20) continue;
+      // (Scaled, not shifted: a dark red blotch comes back to the skin's hue; shifted, it went grey-green.)
+      for (let k = 0; k < 3; k++) { const f = Math.min(1.4, Math.max(0.7, tone[k] / Math.max(1, bc[i * 3 + k] / bw[i]))); im.data[i * 4 + k] = Math.max(0, Math.min(255, im.data[i * 4 + k] * (1 + (f - 1) * 0.85))); }
+    }
+}
 // Distance from the cloth (grown 3), feathered over 30: where the normal and roughness maps are made skin's.
-const clothDist = (() => { const dd = new Float32Array(S * S).fill(99); let cur = grow(core, 3); for (let i = 0; i < S * S; i++) if (cur[i]) dd[i] = 0; for (let k = 1; k <= 30; k++) { const nx = cur.slice(); for (let y = 1; y < S - 1; y++) for (let x = 1; x < S - 1; x++) { const i = y * S + x; if (!cur[i] && (cur[i - 1] || cur[i + 1] || cur[i - S] || cur[i + S])) (nx[i] = 1), (dd[i] = k); } cur = nx; } return dd; })();
+const clothDist = (() => { const dd = new Float32Array(S * S).fill(99); let cur = grow(need.map((v, i) => (v && (garment[i] || core[i]) ? 1 : 0)), 3); for (let i = 0; i < S * S; i++) if (cur[i]) dd[i] = 0; for (let k = 1; k <= 30; k++) { const nx = cur.slice(); for (let y = 1; y < S - 1; y++) for (let x = 1; x < S - 1; x++) { const i = y * S + x; if (!cur[i] && (cur[i - 1] || cur[i + 1] || cur[i - S] || cur[i + S])) (nx[i] = 1), (dd[i] = k); } cur = nx; } return dd; })();
 const inner = grow(core, 5);
 // Cloth texels no trunk triangle reached (the atlas's padding round them): the skin next to them, outwards.
 for (let pass = 0; pass < 64; pass++) {
@@ -364,8 +461,49 @@ const variant = (tex, target) => {
   }
   return o;
 };
-const normal = A.material.normalMap ? await b64(variant(A.material.normalMap, [128, 128, 255])) : null;
-const orm = A.material.roughnessMap ? await b64(variant(A.material.roughnessMap, null)) : null;
+// The normal map: the bake carries the reference's cloth there (its edges, folds, and where its surface and Anny's
+// parted, broad false slopes: the thighs' blotches, the dark ragged line under the bra in the game's light). Flat
+// (smooth skin) over the legs to the knee, the underwear and 30 texels round it, and the blotches, feathered over
+// 20; the chest and the belly above keep their relief.
+const flatN = new Uint8Array(S * S);
+for (let i = 0; i < S * S; i++) if (part[i] >= 2 || garment[i] || halo[i] || blotch[i] || core[i] || (part[i] === 1 && dc[i] <= 30)) flatN[i] = 1;
+const flatD = (() => { const dd = new Float32Array(S * S).fill(99); let cur = flatN; for (let i = 0; i < S * S; i++) if (cur[i]) dd[i] = 0; for (let k = 1; k <= 20; k++) { const nx = cur.slice(); for (let y = 1; y < S - 1; y++) for (let x = 1; x < S - 1; x++) { const i = y * S + x; if (!cur[i] && (cur[i - 1] || cur[i + 1] || cur[i - S] || cur[i + S])) (nx[i] = 1), (dd[i] = k); } cur = nx; } return dd; })();
+const flatNormal = (tex) => {
+  const n = tex.image.width, im = pixels(tex, n), f = S / n;
+  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
+    let d = 99; for (let yy = 0; yy < f; yy++) for (let xx = 0; xx < f; xx++) d = Math.min(d, flatD[(y * f + yy) * S + x * f + xx]);
+    if (d > 20) continue;
+    const a = d === 0 ? 1 : 1 - d / 21, j = (y * n + x) * 4, t = [128, 128, 255];
+    for (let k = 0; k < 3; k++) im.data[j + k] = im.data[j + k] * (1 - a) + t[k] * a;
+  }
+  return im;
+};
+const normalIm = A.material.normalMap ? flatNormal(A.material.normalMap) : null;
+const normal = normalIm ? await b64(normalIm) : null;
+// Roughness: off the underwear, wherever it is far from the skin's (the bake left the reference's cloth's on the
+// thighs where its boxer legs were: glossy patches that mirrored the ground pale green), the skin's.
+const skinRM = (() => {
+  const t = A.material.roughnessMap; if (!t) return null;
+  const n = t.image.width, im = pixels(t, n), f = S / n, v = [];
+  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) { const i = (y * f) * S + x * f; if (dc[i] >= 40 && dc[i] <= 70 && !cloth[i]) v.push(im.data[(y * n + x) * 4 + 1]); }
+  v.sort((a, b) => a - b); return v[v.length >> 1];
+})();
+const fixRM = (im) => {
+  const n = im.width, f = S / n;
+  let c = 0;
+  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
+    const i = (y * f) * S + x * f, j = (y * n + x) * 4;
+    if (!part[i] || garment[i] || Math.abs(im.data[j + 1] - skinRM) < 26) continue;
+    im.data[j + 1] = skinRM; c++;
+  }
+  return c;
+};
+let rmFixed = 0;
+const ormIm = A.material.roughnessMap ? variant(A.material.roughnessMap, null) : null;
+if (ormIm && skinRM != null) rmFixed = fixRM(ormIm);
+const orm = ormIm ? await b64(ormIm) : null;
+const dressedRM = A.material.roughnessMap && skinRM != null ? (() => { const n = A.material.roughnessMap.image.width, im = pixels(A.material.roughnessMap, n); fixRM(im); return im; })() : null;
+const dressedRm = dressedRM ? await b64(dressedRM) : null;
 const colour = await b64(out);
 const dressedPng = await b64(dressed);
 
@@ -414,4 +552,4 @@ for (let i = 0; i < S * S; i++) {
   const r = out.data[i * 4], g = out.data[i * 4 + 1], bl = out.data[i * 4 + 2], mx = Math.max(r, g, bl), mn = Math.min(r, g, bl);
   if (mx > 40 && (mx - mn) / mx < 0.16) { left++; if (!onBody(i)) noPos++; else if (Number.isNaN(take[i * 3])) noUv++; }
 }
-window.__out = { left, noPos, noUv, haloN, Lf: Math.round(Lf), dressed: dressedPng, png: colour, normal, orm, size: S, changed, ratio: ratio.map((r) => +r.toFixed(3)), pieces, verts: pieces.map((p) => p.pos.length / 3) };
+window.__out = { left, noPos, noUv, haloN, skinRM, rmFixed, dressedRm, dressedN: normal, Lf: Math.round(Lf), dressed: dressedPng, png: colour, normal, orm, size: S, changed, ratio: ratio.map((r) => +r.toFixed(3)), pieces, verts: pieces.map((p) => p.pos.length / 3) };

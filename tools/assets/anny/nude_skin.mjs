@@ -7,6 +7,12 @@
 //    takes the MPFB skin at the matching point, tone-matched on a ring of Anny's own skin round it;
 //  - the MPFB `anatomy` pieces are carried onto Anny by the same map, with the uv and skin weights of the nearest
 //    Anny body vertex (bone names).
+// The everyday skin (human_<sex>_anny.glb's own maps) is redone to look like the reference: its underwear rebuilt
+// by the body's shape (a straight waistband, even leg openings, the bra's lower edge: the bake's were ragged, and
+// the reference's boxer legs had baked brown, not grey, leaving blotches on the thighs), one flat matte grey marked
+// by alpha 128 (the skin shader doesn't tint it); the skin round it repainted; the legs' broad blotches scaled out;
+// the normal map flattened over the legs, the underwear and round it (it carried the reference's cloth); roughness
+// far from the skin's set to it.
 // Also the bake's pale halo round the underwear (skin within 40 texels of it, lighter than the skin further out) is
 // repainted the same way, in both: the nude map, and the body's own colour map in human_<sex>_anny.glb (run this
 // after build_human.mjs; it reads that map, so it is not meant to run twice on the same build).
@@ -37,8 +43,10 @@ await new Promise((r) => server.listen(0, '127.0.0.1', r));
 const browser = await chromium.launch({ args: ['--no-proxy-server'] });
 const tab = await browser.newPage();
 tab.on('pageerror', (e) => console.error('page:', e.message));
-await tab.goto(`http://127.0.0.1:${server.address().port}/`);
-await tab.waitForFunction(() => window.__out, null, { timeout: 600000, polling: 1000 });
+await tab.addInitScript(() => window.addEventListener('error', (e) => (window.__err = String(e.message))));
+await tab.goto(`http://127.0.0.1:${server.address().port}/?sex=${sex}`);
+await tab.waitForFunction(() => window.__out || window.__err, null, { timeout: 600000, polling: 1000 });
+if (await tab.evaluate(() => window.__err)) throw new Error(await tab.evaluate(() => window.__err));
 const out = await tab.evaluate(() => window.__out);
 await browser.close();
 server.close();
@@ -58,6 +66,11 @@ if (out.orm) await sharp(Buffer.from(out.orm, 'base64')).webp({ quality: 90 }).t
   const doc = await gio.read(files['/anny.glb']);
   const tex = doc.getRoot().listMaterials().find((m) => m.getName() === 'skin').getBaseColorTexture();
   tex.setImage(new Uint8Array(await sharp(Buffer.from(out.dressed, 'base64')).webp({ quality: 82 }).toBuffer())).setMimeType('image/webp');
+  const rmTex = doc.getRoot().listMaterials().find((m) => m.getName() === 'skin').getMetallicRoughnessTexture();
+  if (rmTex && out.dressedRm) rmTex.setImage(new Uint8Array(await sharp(Buffer.from(out.dressedRm, 'base64')).webp({ quality: 90 }).toBuffer())).setMimeType('image/webp');
+  console.log(`roughness: skin ${out.skinRM}, ${out.rmFixed} texels off the underwear set to it`);
+  const nTex = doc.getRoot().listMaterials().find((m) => m.getName() === 'skin').getNormalTexture();
+  if (nTex && out.dressedN) nTex.setImage(new Uint8Array(await sharp(Buffer.from(out.dressedN, 'base64')).webp({ quality: 90 }).toBuffer())).setMimeType('image/webp');
   await gio.write(files['/anny.glb'], doc);
   console.log(`${files['/anny.glb']}: the halo round the underwear repainted (${out.haloN} texels; skin further out: luminance ${out.Lf})`);
 }
