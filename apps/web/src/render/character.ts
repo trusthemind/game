@@ -694,7 +694,8 @@ function regionForBone(name: string): Region {
   if (/^head$|^neck|^jaw|^tongue|^eye|^special|^levator|^oris|^orbicularis|^temporalis|^risorius/.test(n)) return Region.Skin;
   if (/^(hand|index|middle|pinky|ring|thumb)_/.test(n)) return Region.Hands;
   if (/^lowerarm/.test(n)) return Region.Sleeve;
-  if (/^(spine|clavicle|upperarm)/.test(n)) return Region.Top;
+  // (pelvis_spine04: the Anny rig's upper belly, under spine_01; its pelvis_spine05 is the lower belly, trousers.)
+  if (/^(spine|clavicle|upperarm|pelvis_spine04)/.test(n)) return Region.Top;
   if (/^pelvis/.test(n)) return Region.Pants;
   if (/^(foot|ball)/.test(n)) return Region.Boots;
   return Region.Pants;
@@ -1124,6 +1125,9 @@ function shellMat(spec: ArmorSpec, color: number, k: number, u: WorldUniforms): 
 const TEX_SKIN = new THREE.Color(0xa67350);
 /** The same for the Anny bodies (`?skel=anny`; their baked skin, the underwear band left out), per sex. */
 const TEX_SKIN_ANNY = { m: new THREE.Color(0x98725e), f: new THREE.Color(0xa37c68) };
+/** The face identities' eyes and brows (faceIdentity.ts); the Anny bodies keep their own (their face morphs mark
+ * their materials as identity ones, and the identity atlas is laid out for the MPFB eyes). */
+const idTexMat: typeof identityTexturedMaterial = (kind, sex, mix, src) => (ANNY_SKELETON ? src : identityTexturedMaterial(kind, sex, mix, src));
 
 
 const heightCache = new Map<THREE.Object3D, number>();
@@ -2002,10 +2006,10 @@ export class CharacterView {
         if (!m) continue;
         m.material =
           m === human.brows
-            ? browMaterial(identityTexturedMaterial('brows', look.sex, look.faceId, m.material as THREE.MeshStandardMaterial), look.zombie ? 0x2a2a24 : look.hairColor, u, look.sex)
+            ? browMaterial(idTexMat('brows', look.sex, look.faceId, m.material as THREE.MeshStandardMaterial), look.zombie ? 0x2a2a24 : look.hairColor, u, look.sex)
             : m === human.eyes && SCULPT && !look.zombie
-              ? sculptEyeMat(identityTexturedMaterial('eyes', look.sex, look.faceId, m.material as THREE.MeshStandardMaterial), u)
-              : worldMat(m === human.eyes ? identityTexturedMaterial('eyes', look.sex, look.faceId, m.material as THREE.MeshStandardMaterial) : (m.material as THREE.MeshStandardMaterial), u, m === human.eyes && look.zombie ? 0xc8c0a0 : null);
+              ? sculptEyeMat(idTexMat('eyes', look.sex, look.faceId, m.material as THREE.MeshStandardMaterial), u)
+              : worldMat(m === human.eyes ? idTexMat('eyes', look.sex, look.faceId, m.material as THREE.MeshStandardMaterial) : (m.material as THREE.MeshStandardMaterial), u, m === human.eyes && look.zombie ? 0xc8c0a0 : null);
         m.castShadow = shadows && human.underwear.includes(m);
         m.frustumCulled = false;
       }
