@@ -134,6 +134,7 @@ for (const clip of src.animations) {
   const qs = new Map(order.map((b) => [b, new Float32Array(n * 4)]));
   const ps = new Float32Array(n * 3);
   const rm = clip.name.endsWith('_RM');
+  const relax = /^Idle_/.test(clip.name) && !/Phone/.test(clip.name);
   let rise = 0;
   if (rm) { mixer.setTime(clip.duration); src.scene.updateMatrixWorld(true); rise = mp(uPel).y; mixer.setTime(0); src.scene.updateMatrixWorld(true); rise -= mp(uPel).y; }
   for (let i = 0; i < n; i++) {
@@ -167,6 +168,46 @@ for (const clip of src.animations) {
         tw.updateWorldMatrix(false, false);
       }
       qs.get(b).set(b.quaternion.toArray(), i * 4);
+    }
+    if (relax) {
+      // A relaxed stance (the UAL idles stand ready, one foot 40 cm ahead, the feet 45 cm apart on Anny's hips, the
+      // knees bent 24 deg): the feet brought in to ~24 cm apart and ~12 cm front to back, the pelvis raised so the
+      // knees straighten to ~8 deg (at most 10 cm), the legs onto the feet by two-bone IK (knees kept pointing their
+      // way, the feet their own turn).
+      const legs = ['l', 'r'].map((s) => ({ th: T.getBoneByName('thigh_' + s), ca: T.getBoneByName('calf_' + s), fo: T.getBoneByName('foot_' + s) }));
+      const F = legs.map((l) => mp(l.fo));
+      const mid = F[0].clone().add(F[1]).multiplyScalar(0.5);
+      const dx = F[0].x - F[1].x, dz = F[0].z - F[1].z;
+      const kx = Math.min(1, 0.24 / Math.max(0.01, Math.abs(dx))), kz = Math.min(1, 0.12 / Math.max(0.01, Math.abs(dz)));
+      const goal = F.map((f) => new THREE.Vector3(mid.x + (f.x - mid.x) * kx, f.y, mid.z + (f.z - mid.z) * kz));
+      const L = legs.map((l) => [mp(l.ca).distanceTo(mp(l.th)), mp(l.fo).distanceTo(mp(l.ca))]);
+      let lift = Infinity;
+      legs.forEach((l, j) => {
+        const H = mp(l.th), d = (L[j][0] + L[j][1]) * Math.cos((4 * Math.PI) / 180), hz = Math.hypot(goal[j].x - H.x, goal[j].z - H.z);
+        lift = Math.min(lift, Math.sqrt(Math.max(0, d * d - hz * hz)) - (H.y - goal[j].y));
+      });
+      tPel.position.y += Math.max(0, Math.min(0.1, lift));
+      tPel.updateWorldMatrix(false, true);
+      legs.forEach((l, j) => {
+        const footW = wq(l.fo, new THREE.Quaternion());
+        const H = mp(l.th), K = mp(l.ca), Tg = goal[j];
+        const [l1, l2] = L[j], d = Math.min(l1 + l2 - 1e-4, H.distanceTo(Tg)), dir = Tg.clone().sub(H).normalize();
+        const pole = K.clone().sub(H); pole.addScaledVector(dir, -pole.dot(dir)); if (pole.lengthSq() < 1e-10) pole.set(0, 0, 1); pole.normalize();
+        const a2 = (l1 * l1 + d * d - l2 * l2) / (2 * d), h = Math.sqrt(Math.max(0, l1 * l1 - a2 * a2));
+        const Kn = H.clone().addScaledVector(dir, a2).addScaledVector(pole, h);
+        const turn = (bone, from, to) => {
+          const qd = new THREE.Quaternion().setFromUnitVectors(from.normalize(), to.normalize());
+          const w = wq(bone, new THREE.Quaternion()).premultiply(qd);
+          bone.quaternion.copy(wq(bone.parent, new THREE.Quaternion()).invert().multiply(w));
+          bone.updateWorldMatrix(false, true);
+        };
+        turn(l.th, K.clone().sub(H), Kn.clone().sub(H));
+        const K2 = mp(l.ca);
+        turn(l.ca, mp(l.fo).sub(K2), Tg.clone().sub(K2));
+        l.fo.quaternion.copy(wq(l.fo.parent, new THREE.Quaternion()).invert().multiply(footW));
+        l.fo.updateWorldMatrix(false, true);
+        for (const b of [l.th, l.ca, l.fo]) qs.get(b).set(b.quaternion.toArray(), i * 4);
+      });
     }
     ps.set(tPel.position.toArray(), i * 3);
   }
