@@ -175,14 +175,14 @@ Left:
   thighs bake darker (Tripo reference).
 - The twist bones take half the hand's and the foot's roll; the upper-arm and thigh twist bones and shoulder01 hold
   their rest (drive them like `driveHelpers` if the shoulders pinch).
-- The 'nude (adults only)' setting on the Anny bodies (2026-11-29): render/annyNude.ts swaps in maps without the
-  underwear and the MPFB anatomy pieces carried onto Anny (tools/assets/anny/nude_skin.mjs, run after
-  build_human.mjs). It also redoes the bodies' everyday skin to match the reference (tools/assets/mpfb-pilot/refs/ai/
-  sheets_skin): the underwear rebuilt by the body's shape (straight waistband, even leg openings, the bra's lower
-  edge), the thighs' blotches out, the normal map flat over the legs and round the underwear (the bake's carried the
-  reference's cloth: most of the blotches were its false slopes). Left: the man's belly just above the waistband has
-  lost some relief (flattened 30 texels above it), a faint dark trail below his navel; the shorts' relief is still in
-  the mesh (smoothing it or swapping in the parametric body was tried and looked worse).
+- Underwear and the 'nude (adults only)' setting on the Anny bodies (2026-11-29): their skin has no underwear in
+  it; the underwear is a shell generated over the body's own skin as the reference wears it (straight waistband,
+  leg openings, sports bra: tools/assets/anny/nude_skin.mjs, run after build_human.mjs), drawn with 'nevernude';
+  the MPFB2 anatomy pieces carried onto Anny (the man's at an adult's usual size, rigid on the pelvis) with 'nude';
+  render/annyNude.ts mounts both, coverUnderwear shows them. The bake's halo, the thighs' blotches and the
+  reference's cloth in the normal map are taken out. Left: a slight shade on the man's lower belly (its shape:
+  the mesh still has the reference's shorts in it; smoothing it or swapping in the parametric body looked worse);
+  the bra's top edge follows the baked one (a little wavy).
 - The e2e smoke test fails before and after this change: the character editor opens after "Start" and covers
   "Deploy" (Save it first).
 

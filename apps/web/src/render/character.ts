@@ -38,7 +38,7 @@ import { SCULPT, SCULPT_EYE_GLSL, SCULPT_RIM_GLSL, SCULPT_SKIN_GLSL, faceMarkUni
 import { FACE_ID_GLSL, IDENTITIES_OFF, faceSkinUniforms, identityField, identityTexturedMaterial, identityTint, withAiBody } from './faceIdentity';
 import { ease, newPalm, palmFrame, reachArm, reachPalm, type Arm } from './armIK';
 import { nudity, nudityVersion } from './nudity';
-import { anatomyGeometry, loadAnnyNude, setSkinMaps, skinMaps } from './annyNude';
+import { UNDERWEAR_COLOR, loadAnnyBody, pieceGeometry } from './annyNude';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Appearance
@@ -2197,36 +2197,35 @@ export class CharacterView {
   }
 
   /**
-   * The Anny bodies (their underwear is in their skin, annyNude.ts): with the 'nude' setting their colour map without
-   * it, and the anatomy pieces (into human.anatomy, so coverUnderwear shows them where no garment covers them).
+   * The Anny bodies (annyNude.ts): their underwear and anatomy are meshes of their own, loaded once; into
+   * human.underwear and human.anatomy, which coverUnderwear shows by the setting and what covers them.
    */
   private annyNudeLoaded = false;
   private annyNude(): void {
-    const human = this.human!;
-    const asIs = skinMaps(human.srcMaterial, null);
-    if (nudity() !== 'nude') {
-      for (const m of [human.body, ...human.anatomy]) setSkinMaps(m.material as THREE.MeshStandardMaterial, asIs);
-      return;
-    }
-    void loadAnnyNude(this.look.sex).then((n) => {
-      if (!n || this.disposed || !this.human || nudity() !== 'nude') return;
-      const nude = skinMaps(this.human.srcMaterial, n);
-      // (Once per change: coverUnderwear below comes back here.)
-      let fresh = setSkinMaps(this.human.body.material as THREE.MeshStandardMaterial, nude);
-      if (!this.annyNudeLoaded) {
-        this.annyNudeLoaded = fresh = true;
-        const heroBody = !!this.look.model || (!!this.look.hero && !!HERO_HEADS[this.look.hero]?.body);
-        if (!heroBody)
-          for (const piece of n.pieces) {
-            const mat = humanBodyMaterial(this.human.srcMaterial, this.look, this.u, false, false);
-            const m = this.mountSkinned(anatomyGeometry(piece, this.human.body.skeleton), mat, `Anatomy_${piece.name}`);
-            m.userData.covers = 'pants';
-            m.castShadow = this.shadows;
-            this.human.anatomy.push(m);
-          }
+    if (this.annyNudeLoaded) return;
+    this.annyNudeLoaded = true;
+    const heroBody = !!this.look.model || (!!this.look.hero && !!HERO_HEADS[this.look.hero]?.body);
+    if (heroBody) return;
+    void loadAnnyBody(this.look.sex).then((b) => {
+      const human = this.human;
+      if (!b || this.disposed || !human) return;
+      const skin = humanBodyMaterial(human.srcMaterial, this.look, this.u, false, false);
+      const fabric = worldMat(new THREE.MeshStandardMaterial({ color: UNDERWEAR_COLOR, roughness: 0.92, name: 'underwear_fabric' }), this.u, null);
+      for (const piece of b.anatomy) {
+        const m = this.mountSkinned(pieceGeometry(piece, human.body.skeleton), skin, `Anatomy_${piece.name}`);
+        m.userData.covers = 'pants';
+        m.castShadow = this.shadows;
+        human.anatomy.push(m);
       }
-      for (const m of this.human.anatomy) fresh = setSkinMaps(m.material as THREE.MeshStandardMaterial, nude) || fresh;
-      if (fresh) this.coverUnderwear();
+      for (const piece of b.underwear) {
+        const m = this.mountSkinned(pieceGeometry(piece, human.body.skeleton), fabric, `Underwear_${piece.covers}`);
+        m.userData.covers = piece.covers ?? 'pants';
+        m.castShadow = this.shadows;
+        human.underwear.push(m);
+      }
+      // (In after the body was shaped: shaped with it now.)
+      this.applyShape();
+      this.coverUnderwear();
     });
   }
 
@@ -4087,8 +4086,6 @@ export class CharacterView {
         ? humanBodyMaterial(this.human.srcMaterial, this.look, this.u, true, this.outfitMeshes.length > 0)
         : bodyMaterial(this.look, this.u, true);
     for (const m of this.human?.anatomy ?? []) m.material = humanBodyMaterial(this.human!.srcMaterial, this.look, this.u, true, false);
-    // (The Anny bodies' nude map onto the new materials.)
-    if (this.human && ANNY_SKELETON) this.annyNude();
     if (this.held && this.heldKind === 'gun') {
       // Drop the gun next to the body.
       this.held.position.set(0.5, 0.05, 0.4);

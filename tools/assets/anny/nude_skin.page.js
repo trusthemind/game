@@ -9,6 +9,7 @@ const meshes = (scene) => { const out = []; scene.traverse((o) => o.isSkinnedMes
 const A = meshes(anny.scene).find((m) => m.material.name === 'skin');
 const M = meshes(mpfb.scene).find((m) => m.name === 'body' || m.parent?.name === 'body');
 const anat = meshes(mpfb.scene).filter((m) => m.name === 'anatomy' || m.parent?.name === 'anatomy');
+const under = meshes(mpfb.scene).filter((m) => m.name === 'underwear' || m.parent?.name === 'underwear');
 if (!A || !M) throw new Error('bodies not found');
 
 // ── Raw (bind) space: the geometry as stored; joints there as measureBody (gearFit.ts) takes them.
@@ -270,6 +271,9 @@ for (let i = 0; i < S * S; i++) {
 // Blotches the bake left on the belly and thighs (much darker or lighter than the skin), outside the underwear.
 const blotch = new Uint8Array(S * S);
 for (let i = 0; i < S * S; i++) if (part[i] && !garment[i] && posAt[i * 3 + 1] > kneeY && posAt[i * 3 + 1] < yA[4] && Math.abs(lum(i) - Lf) > Lf * 0.15) blotch[i] = 1;
+// The lower belly between the waistband and the middle of the torso, all of it: the bake left a dark line and a
+// dark patch from the navel down (its colour and its false slopes); the skin's tone and fine detail instead.
+for (let i = 0; i < S * S; i++) if (part[i] === 1 && !garment[i] && posAt[i * 3 + 1] < midTorso) blotch[i] = 1;
 const need = new Uint8Array(S * S);
 for (let i = 0; i < S * S; i++) need[i] = garment[i] || core[i] || halo[i] || blotch[i] ? 1 : 0;
 // The cloth's colour: the median of the baked cloth's.
@@ -466,7 +470,9 @@ const variant = (tex, target) => {
 // (smooth skin) over the legs to the knee, the underwear and 30 texels round it, and the blotches, feathered over
 // 20; the chest and the belly above keep their relief.
 const flatN = new Uint8Array(S * S);
-for (let i = 0; i < S * S; i++) if (part[i] >= 2 || garment[i] || halo[i] || blotch[i] || core[i] || (part[i] === 1 && dc[i] <= 30)) flatN[i] = 1;
+// (Above the waistband only the halo below the middle of the torso, where the bake's slopes made a dark patch: the
+// belly's relief above it is kept; flattened 30 texels up, the man's lost it.)
+for (let i = 0; i < S * S; i++) if (part[i] >= 2 || garment[i] || blotch[i] || core[i] || (part[i] === 1 && (dc[i] <= 8 || (halo[i] && posAt[i * 3 + 1] < midTorso)))) flatN[i] = 1;
 const flatD = (() => { const dd = new Float32Array(S * S).fill(99); let cur = flatN; for (let i = 0; i < S * S; i++) if (cur[i]) dd[i] = 0; for (let k = 1; k <= 20; k++) { const nx = cur.slice(); for (let y = 1; y < S - 1; y++) for (let x = 1; x < S - 1; x++) { const i = y * S + x; if (!cur[i] && (cur[i - 1] || cur[i + 1] || cur[i - S] || cur[i + S])) (nx[i] = 1), (dd[i] = k); } cur = nx; } return dd; })();
 const flatNormal = (tex) => {
   const n = tex.image.width, im = pixels(tex, n), f = S / n;
@@ -528,28 +534,136 @@ const nearA = (x, y, z) => {
   return best;
 };
 const siA = A.geometry.attributes.skinIndex, swA = A.geometry.attributes.skinWeight;
-const pieces = anat.map((m) => {
-  // Its raw space → the MPFB body's (the same joint bound twice: gearFit.ts bindVerts).
+const norA = A.geometry.attributes.normal;
+/**
+ * MPFB pieces carried onto Anny: positions by the body map back (toA), welded (one vertex per position: smooth
+ * normals across their uv seams), skin weights of the nearest Anny body vertex.
+ *  - anatomy: one even skin tone (the uv of the body where it attaches; per vertex, the body's atlas round it made
+ *    it patchy), and the man's at an adult's usual size (about 9 % of the knee-to-neck height, scaled about where it
+ *    attaches; carried by the map it came out small);
+ *  - underwear: at least 2.5 mm off the skin (the map brings it close, and it z-fought), the woman's split into its
+ *    top and its briefs (they go under different garments).
+ */
+const carry = (m, kind) => {
   const j = m.skeleton.bones.findIndex((b) => b.name === 'pelvis'), jb = M.skeleton.bones.findIndex((b) => b.name === 'pelvis');
   const T = M.bindMatrix.clone().invert().multiply(M.skeleton.boneInverses[jb].clone().invert()).multiply(m.skeleton.boneInverses[j]).multiply(m.bindMatrix);
-  const p = m.geometry.attributes.position;
-  const pos = [], uv = [], bones = [], weights = [];
-  const v = new THREE.Vector3();
+  const p = m.geometry.attributes.position, v = new THREE.Vector3();
+  const weld = new Map(), remap = new Int32Array(p.count), P = [];
   for (let i = 0; i < p.count; i++) {
     v.fromBufferAttribute(p, i).applyMatrix4(T);
-    const a = toA(v.x, v.y, v.z);
-    pos.push(...a.map((x) => +x.toFixed(5)));
-    const n = nearA(a[0], a[1], a[2]);
-    const w = new THREE.Vector3(uvA.getX(n), uvA.getY(n), 1).applyMatrix3(uvMatA);
-    uv.push(+w.x.toFixed(5), +w.y.toFixed(5));
-    for (let c = 0; c < 4; c++) { bones.push(A.skeleton.bones[siA.getComponent(n, c)].name); weights.push(+swA.getComponent(n, c).toFixed(4)); }
+    const a = toA(v.x, v.y, v.z), key = a.map((x) => Math.round(x * 1e5)).join(',');
+    let w = weld.get(key);
+    if (w === undefined) weld.set(key, (w = P.length)), P.push(a);
+    remap[i] = w;
   }
-  return { name: m.name, pos, uv, bones, weights, index: Array.from(m.geometry.index.array) };
-});
+  const index = Array.from(m.geometry.index.array, (i) => remap[i]);
+  const near = P.map((a) => nearA(a[0], a[1], a[2]));
+  const off = (a, n) => (a[0] - VA.pos[n * 3]) * norA.getX(n) + (a[1] - VA.pos[n * 3 + 1]) * norA.getY(n) + (a[2] - VA.pos[n * 3 + 2]) * norA.getZ(n);
+  let scaled = 1;
+  if (kind === 'anatomy') {
+    // Where it attaches: its vertices nearest the skin (the closest tenth).
+    const d = P.map((a, i) => Math.hypot(a[0] - VA.pos[near[i] * 3], a[1] - VA.pos[near[i] * 3 + 1], a[2] - VA.pos[near[i] * 3 + 2]));
+    const order = d.map((x, i) => [x, i]).sort((x, y) => x[0] - y[0]).slice(0, Math.max(3, Math.ceil(P.length / 10)));
+    const base = [0, 1, 2].map((k) => order.reduce((s2, [, i]) => s2 + P[i][k], 0) / order.length);
+    const len = Math.max(...P.map((a) => Math.hypot(a[0] - base[0], a[1] - base[1], a[2] - base[2])));
+    if (MALE) {
+      scaled = Math.min(1.6, Math.max(1, (0.09 * KK) / len));
+      for (const a of P) for (let k = 0; k < 3; k++) a[k] = base[k] + (a[k] - base[k]) * scaled;
+    }
+    const nb = nearA(base[0], base[1], base[2]);
+    const w = new THREE.Vector3(uvA.getX(nb), uvA.getY(nb), 1).applyMatrix3(uvMatA);
+    var uvAll = [w.x, w.y];
+    // One set of weights for the whole piece, the skin's where it attaches: per vertex (the nearest skin) its tip
+    // took the thigh's, and a strip of it stretched out to the leg as it moved.
+    for (let i = 0; i < near.length; i++) near[i] = nb;
+  } else {
+    const gap = 0.0025 * KK;
+    for (let i = 0; i < P.length; i++) {
+      const o = off(P[i], near[i]);
+      if (o < gap) for (let k = 0; k < 3; k++) P[i][k] += [norA.getX(near[i]), norA.getY(near[i]), norA.getZ(near[i])][k] * (gap - o);
+    }
+  }
+  const out = { name: m.name, pos: P.flat().map((x) => +x.toFixed(4)), bones: [], weights: [], scaled: +scaled.toFixed(2) };
+  if (uvAll) out.uv = P.flatMap(() => uvAll.map((x) => +x.toFixed(5)));
+  // (Bones as a table of names and indices into it.)
+  const table = [];
+  for (const n of near) for (let c = 0; c < 4; c++) { const nm = A.skeleton.bones[siA.getComponent(n, c)].name; let t = table.indexOf(nm); if (t < 0) (t = table.length), table.push(nm); out.bones.push(t); out.weights.push(+swA.getComponent(n, c).toFixed(3)); }
+  out.names = table;
+  if (kind === 'anatomy') return [{ ...out, index }];
+  // Underwear: by each triangle's height, the top (above the waist, between spine_01 and spine_02) and the briefs.
+  const cut = (yA[3] + yA[4]) / 2, top = [], pants = [];
+  for (let t = 0; t < index.length; t += 3) (P[index[t]][1] + P[index[t + 1]][1] + P[index[t + 2]][1]) / 3 > cut ? top.push(index[t], index[t + 1], index[t + 2]) : pants.push(index[t], index[t + 1], index[t + 2]);
+  return [...(top.length ? [{ ...out, covers: 'top', index: top }] : []), ...(pants.length ? [{ ...out, covers: 'pants', index: pants }] : [])];
+};
+const pieces = anat.flatMap((m) => carry(m, 'anatomy'));
+// The underwear: a shell over Anny's own skin where the reference wears it (the rules above: the waistband round
+// the trunk, the leg openings, the bra's lower edge and its baked top), 4 mm out along the skin's normals, each
+// vertex with its body vertex's own weights (it moves exactly as the skin under it). The MPFB pieces (loose boxer
+// shorts, string briefs) were nothing like the reference's sports set.
+const underwear = (() => {
+  const vPart = (x, y, z) => {
+    if (y < hipY) { const side = Math.sign(x - P0.x) || 1, [ax, az] = legAxis(y, side); if (Math.hypot(x - ax, z - az) < 0.16 * KK) return [side > 0 ? 2 : 3, Math.atan2(z - az, x - ax)]; }
+    return [1, Math.atan2(z - P0.z, x - P0.x)];
+  };
+  const clothAt = (i) => { const [px, py] = uvPx(i); const j = Math.min(S - 1, Math.max(0, Math.floor(py))) * S + Math.min(S - 1, Math.max(0, Math.floor(px))); return core[j]; };
+  // Signed distance-like fields per vertex, inside > 0: the briefs by the waistband and the leg openings, the bra by
+  // its lower edge and its baked top (a blurred cloth mask, so the cut is smooth). Triangles are clipped along them:
+  // straight edges, not the triangles' staircase.
+  const soft = (() => { const R = 4, o = new Float32Array(S * S); const t = new Float32Array(S * S);
+    for (let y = 0; y < S; y++) { let a = 0; for (let x = -R; x < S; x++) { if (x + R < S) a += core[y * S + x + R]; if (x - R - 1 >= 0) a -= core[y * S + x - R - 1]; if (x >= 0) t[y * S + x] = a; } }
+    for (let x = 0; x < S; x++) { let a = 0; for (let y = -R; y < S; y++) { if (y + R < S) a += t[(y + R) * S + x]; if (y - R - 1 >= 0) a -= t[(y - R - 1) * S + x]; if (y >= 0) o[y * S + x] = a / ((2 * R + 1) ** 2); } }
+    return o; })();
+  const softAt = (i) => { const [px, py] = uvPx(i); const x = Math.min(S - 2, Math.max(0, px - 0.5)), y = Math.min(S - 2, Math.max(0, py - 0.5)), x0 = Math.floor(x), y0 = Math.floor(y), tx = x - x0, ty = y - y0; return (soft[y0 * S + x0] * (1 - tx) + soft[y0 * S + x0 + 1] * tx) * (1 - ty) + (soft[(y0 + 1) * S + x0] * (1 - tx) + soft[(y0 + 1) * S + x0 + 1] * tx) * ty; };
+  const field = [new Float32Array(VA.n).fill(-1), new Float32Array(VA.n).fill(-1)]; // [briefs, bra]
+  for (let i = 0; i < VA.n; i++) {
+    if (!VA.body[i]) continue;
+    const x = VA.pos[i * 3], y = VA.pos[i * 3 + 1], z = VA.pos[i * 3 + 2];
+    const [pp, a] = vPart(x, y, z);
+    field[0][i] = pp === 1 ? waist(a) - y : Math.min(y - legH[pp - 2], y - kneeY);
+    if (braLow && pp === 1 && y >= midTorso - 0.05 * KK) { const lo = braLow(a); field[1][i] = Math.min(y - lo, (y <= lo + 0.035 * KK ? 1 : softAt(i) - 0.5) * 0.05 * KK); }
+  }
+  const gap = 0.004 * KK;
+  const make = (k, covers) => {
+    const f = field[k], pos = [], idx = [], bones = [], weights = [], names = [];
+    const nameIdx = (nm) => { let t = names.indexOf(nm); if (t < 0) (t = names.length), names.push(nm); return t; };
+    const cache = new Map();
+    /** A vertex at t along body vertex a → b (t 0: a itself): position off the skin, blended weights. */
+    const vert = (a, b, t) => {
+      const key = t === 0 ? `${a}` : a < b ? `${a}|${b}|${t.toFixed(4)}` : `${b}|${a}|${(1 - t).toFixed(4)}`;
+      let v = cache.get(key);
+      if (v !== undefined) return v;
+      cache.set(key, (v = cache.size));
+      for (let c = 0; c < 3; c++) {
+        const pa = VA.pos[a * 3 + c] + [norA.getX(a), norA.getY(a), norA.getZ(a)][c] * gap, pb = VA.pos[b * 3 + c] + [norA.getX(b), norA.getY(b), norA.getZ(b)][c] * gap;
+        pos.push(+(pa + (pb - pa) * t).toFixed(4));
+      }
+      const w = new Map();
+      for (const [i, s2] of [[a, 1 - t], [b, t]]) for (let c = 0; c < 4; c++) { const nm = A.skeleton.bones[siA.getComponent(i, c)].name; w.set(nm, (w.get(nm) ?? 0) + swA.getComponent(i, c) * s2); }
+      const top = [...w].sort((p, q) => q[1] - p[1]).slice(0, 4), sum = top.reduce((s3, e) => s3 + e[1], 0) || 1;
+      for (let c = 0; c < 4; c++) { bones.push(top[c] ? nameIdx(top[c][0]) : 0); weights.push(top[c] ? +(top[c][1] / sum).toFixed(3) : 0); }
+      return v;
+    };
+    for (let t = 0; t < idxA.length; t += 3) {
+      const tri = [idxA[t], idxA[t + 1], idxA[t + 2]], fv = tri.map((i) => f[i]);
+      if (fv.every((x) => x < 0)) continue;
+      if (fv.every((x) => x >= 0)) { idx.push(...tri.map((i) => vert(i, i, 0))); continue; }
+      // Clip to f >= 0: the inside corners and the crossings on the edges, in order, as a fan.
+      const poly = [];
+      for (let e = 0; e < 3; e++) {
+        const a = tri[e], b = tri[(e + 1) % 3], fa = fv[e], fb = fv[(e + 1) % 3];
+        if (fa >= 0) poly.push(vert(a, a, 0));
+        if ((fa >= 0) !== (fb >= 0)) poly.push(vert(a, b, fa / (fa - fb)));
+      }
+      for (let q = 1; q + 1 < poly.length; q++) idx.push(poly[0], poly[q], poly[q + 1]);
+    }
+    return idx.length ? [{ name: covers, covers, pos, names, bones, weights, index: idx }] : [];
+  };
+  return [...make(1, 'top'), ...make(0, 'pants')];
+})();
 let left = 0, noPos = 0, noUv = 0;
 for (let i = 0; i < S * S; i++) {
   if (!cloth[i]) continue;
   const r = out.data[i * 4], g = out.data[i * 4 + 1], bl = out.data[i * 4 + 2], mx = Math.max(r, g, bl), mn = Math.min(r, g, bl);
   if (mx > 40 && (mx - mn) / mx < 0.16) { left++; if (!onBody(i)) noPos++; else if (Number.isNaN(take[i * 3])) noUv++; }
 }
-window.__out = { left, noPos, noUv, haloN, skinRM, rmFixed, dressedRm, dressedN: normal, Lf: Math.round(Lf), dressed: dressedPng, png: colour, normal, orm, size: S, changed, ratio: ratio.map((r) => +r.toFixed(3)), pieces, verts: pieces.map((p) => p.pos.length / 3) };
+window.__out = { left, noPos, noUv, haloN, skinRM, rmFixed, dressedRm, dressedN: normal, Lf: Math.round(Lf), dressed: dressedPng, png: colour, normal, orm, size: S, changed, ratio: ratio.map((r) => +r.toFixed(3)), pieces, underwear, verts: pieces.map((p) => p.pos.length / 3), scaled: pieces.map((p) => p.scaled), underVerts: underwear.map((p) => `${p.covers}:${p.index.length / 3}`) };

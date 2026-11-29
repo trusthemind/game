@@ -51,10 +51,7 @@ const out = await tab.evaluate(() => window.__out);
 await browser.close();
 server.close();
 
-const tex = path.join(models, `anny_nude_${sex}.webp`);
-await sharp(Buffer.from(out.png, 'base64')).webp({ quality: 82 }).toFile(tex);
-if (out.normal) await sharp(Buffer.from(out.normal, 'base64')).webp({ quality: 90 }).toFile(path.join(models, `anny_nude_${sex}_n.webp`));
-if (out.orm) await sharp(Buffer.from(out.orm, 'base64')).webp({ quality: 90 }).toFile(path.join(models, `anny_nude_${sex}_rm.webp`));
+for (const f of ['', '_n', '_rm']) fs.rmSync(path.join(models, `anny_nude_${sex}${f}.webp`), { force: true });
 // The everyday skin (underwear on) without the bake's pale halo round it: into the body's own colour map.
 {
   const { NodeIO } = await import('@gltf-transform/core');
@@ -65,16 +62,18 @@ if (out.orm) await sharp(Buffer.from(out.orm, 'base64')).webp({ quality: 90 }).t
   const gio = new NodeIO().registerExtensions(ALL_EXTENSIONS).registerDependencies({ 'meshopt.decoder': MeshoptDecoder, 'meshopt.encoder': MeshoptEncoder });
   const doc = await gio.read(files['/anny.glb']);
   const tex = doc.getRoot().listMaterials().find((m) => m.getName() === 'skin').getBaseColorTexture();
-  tex.setImage(new Uint8Array(await sharp(Buffer.from(out.dressed, 'base64')).webp({ quality: 82 }).toBuffer())).setMimeType('image/webp');
+  // The skin without any underwear (the underwear is its own mesh now: anny_body_<sex>.json).
+  tex.setImage(new Uint8Array(await sharp(Buffer.from(out.png, 'base64')).webp({ quality: 82 }).toBuffer())).setMimeType('image/webp');
   const rmTex = doc.getRoot().listMaterials().find((m) => m.getName() === 'skin').getMetallicRoughnessTexture();
-  if (rmTex && out.dressedRm) rmTex.setImage(new Uint8Array(await sharp(Buffer.from(out.dressedRm, 'base64')).webp({ quality: 90 }).toBuffer())).setMimeType('image/webp');
+  if (rmTex && out.orm) rmTex.setImage(new Uint8Array(await sharp(Buffer.from(out.orm, 'base64')).webp({ quality: 90 }).toBuffer())).setMimeType('image/webp');
   console.log(`roughness: skin ${out.skinRM}, ${out.rmFixed} texels off the underwear set to it`);
   const nTex = doc.getRoot().listMaterials().find((m) => m.getName() === 'skin').getNormalTexture();
   if (nTex && out.dressedN) nTex.setImage(new Uint8Array(await sharp(Buffer.from(out.dressedN, 'base64')).webp({ quality: 90 }).toBuffer())).setMimeType('image/webp');
   await gio.write(files['/anny.glb'], doc);
   console.log(`${files['/anny.glb']}: the halo round the underwear repainted (${out.haloN} texels; skin further out: luminance ${out.Lf})`);
 }
-const json = path.join(models, `anny_anatomy_${sex}.json`);
-fs.writeFileSync(json, JSON.stringify({ pieces: out.pieces }));
-console.log(`${sex}: ${out.changed} texels repainted (tone ${out.ratio.join(' ')}), cloth left ${out.left} (off the trunk's triangles ${out.noPos}, no match ${out.noUv}), anatomy ${out.verts.join('+')} vertices`);
-console.log(`wrote ${tex} (${(fs.statSync(tex).size / 1024).toFixed(0)} KB), ${json} (${(fs.statSync(json).size / 1024).toFixed(0)} KB)`);
+fs.rmSync(path.join(models, `anny_anatomy_${sex}.json`), { force: true });
+const json = path.join(models, `anny_body_${sex}.json`);
+fs.writeFileSync(json, JSON.stringify({ anatomy: out.pieces, underwear: out.underwear }));
+console.log(`${sex}: ${out.changed} texels repainted (tone ${out.ratio.join(' ')}), cloth left ${out.left} (off the trunk's triangles ${out.noPos}, no match ${out.noUv}), anatomy ${out.verts.join('+')} vertices (scaled ${out.scaled.join(', ')}), underwear ${out.underVerts.join(', ')} triangles`);
+console.log(`wrote ${json} (${(fs.statSync(json).size / 1024).toFixed(0)} KB)`);
