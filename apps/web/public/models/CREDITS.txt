@@ -275,3 +275,6 @@ greyscaled for tinting, resized; geometry unchanged):
     shell generated over the Anny body's own skin (the reference's sports set: waistband, leg openings, bra), and
     the MPFB2 anatomy pieces (CC0 1.0) carried onto Anny for the 'nude (adults only)' setting
     (tools/assets/anny/nude_skin.mjs).
+  bodies/ref_f.glb, ref_m.glb — the same two invented people's 3D references themselves (the Tripo H3.1 models above,
+    jobs b20307d8 / ced6b534, our own generations), simplified to 20k triangles and skinned to the Anny rig (weights
+    of the nearest Anny skin as fitted to them; tools/assets/anny/ref_body.mjs), a whole model (look.model).

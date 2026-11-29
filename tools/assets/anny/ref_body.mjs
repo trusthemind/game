@@ -1,0 +1,138 @@
+// The fit reference itself as a game body (a whole model, look.model / CharLab `&model=ref_<sex>`): the Tripo mesh
+// and texture of the invented person the Anny body was fitted to (refs/ai/3d, OpenSculptBoy handoff replica.glb),
+// skinned to Anny's rig so it plays the game's clips. Its skin is the reference's as generated, with its underwear
+// (there is no nude version of it).
+//  - the mesh simplified to ~20k triangles, textures 1024 (colour) / 512 (others) WebP;
+//  - Anny posed as fitted (the export's `pose` clip) and lined up with it (a translation, refined on the nearest
+//    points: ~7 mm median), each vertex takes the skin weights of the 3 nearest Anny skin vertices (by distance);
+//  - bound to Anny's skeleton in that pose; the bones renamed to the game's (build_human.mjs RENAME).
+//
+//   node tools/assets/anny/ref_body.mjs <replica.glb> <opensculptboy export with the pose clip.glb> apps/web/public/models/bodies/ref_<sex>.glb
+import fs from 'node:fs';
+import http from 'node:http';
+import path from 'node:path';
+import { NodeIO } from '@gltf-transform/core';
+import { ALL_EXTENSIONS } from '@gltf-transform/extensions';
+import { dedup, meshopt, prune, quantize, simplify, textureCompress, weld } from '@gltf-transform/functions';
+import { MeshoptDecoder, MeshoptEncoder, MeshoptSimplifier } from 'meshoptimizer';
+import { chromium } from 'playwright';
+import sharp from 'sharp';
+import { RENAME } from './build_human.mjs';
+
+const [refPath, annyPath, outPath] = process.argv.slice(2).map((p) => path.resolve(p));
+const repo = path.resolve(new URL('../../..', import.meta.url).pathname);
+await MeshoptEncoder.ready;
+await MeshoptSimplifier.ready;
+const io = new NodeIO().registerExtensions(ALL_EXTENSIONS).registerDependencies({ 'meshopt.decoder': MeshoptDecoder, 'meshopt.encoder': MeshoptEncoder });
+
+// 1. The reference, simplified.
+const ref = await io.read(refPath);
+const tris0 = ref.getRoot().listMeshes()[0].listPrimitives()[0].getIndices().getCount() / 3;
+await ref.transform(weld(), simplify({ simplifier: MeshoptSimplifier, ratio: 20000 / tris0, error: 0.002 }));
+const tris1 = ref.getRoot().listMeshes()[0].listPrimitives()[0].getIndices().getCount() / 3;
+const simplified = Buffer.from(await io.writeBinary(ref));
+
+// 2-3. Skinned in the page.
+const page = `<!doctype html><script type="importmap">{"imports":{"three":"/three/build/three.module.js","three/addons/":"/three/examples/jsm/"}}</script><script type="module">
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
+const L = new GLTFLoader();
+const [A, T] = await Promise.all([L.loadAsync('/anny.glb'), L.loadAsync('/ref.glb')]);
+const clip = A.animations.find((c) => c.name === 'pose');
+if (clip) { const mx = new THREE.AnimationMixer(A.scene); mx.clipAction(clip).play(); mx.setTime(0); }
+A.scene.updateMatrixWorld(true);
+let skin; A.scene.traverse((o) => { if (o.isSkinnedMesh && o.material.name === 'skin') skin = o; });
+const sk = skin.skeleton;
+const n = skin.geometry.attributes.position.count;
+const ap = new Float32Array(n * 3), p = new THREE.Vector3();
+for (let i = 0; i < n; i++) { skin.getVertexPosition(i, p); p.applyMatrix4(skin.matrixWorld); ap.set([p.x, p.y, p.z], i * 3); }
+let tm; T.scene.traverse((o) => { if (o.isMesh) tm = o; }); T.scene.updateMatrixWorld(true);
+const geo = tm.geometry.clone(); geo.applyMatrix4(tm.matrixWorld);
+const tp = geo.attributes.position;
+// Grid over Anny's posed skin.
+const G = 0.03, grid = new Map(), key = (x, y, z) => Math.floor(x / G) + ',' + Math.floor(y / G) + ',' + Math.floor(z / G);
+for (let i = 0; i < n; i++) { const k = key(ap[i * 3], ap[i * 3 + 1], ap[i * 3 + 2]); (grid.get(k) ?? grid.set(k, []).get(k)).push(i); }
+const nearest = (x, y, z, K) => {
+  const best = [];
+  for (let r = 1; r <= 4 && best.length < K; r++) {
+    best.length = 0;
+    const cx = Math.floor(x / G), cy = Math.floor(y / G), cz = Math.floor(z / G);
+    for (let dx = -r; dx <= r; dx++) for (let dy = -r; dy <= r; dy++) for (let dz = -r; dz <= r; dz++) for (const i of grid.get((cx + dx) + ',' + (cy + dy) + ',' + (cz + dz)) ?? []) {
+      const d = (ap[i * 3] - x) ** 2 + (ap[i * 3 + 1] - y) ** 2 + (ap[i * 3 + 2] - z) ** 2;
+      if (best.length < K) { best.push([d, i]); best.sort((a, b) => a[0] - b[0]); } else if (d < best[K - 1][0]) { best[K - 1] = [d, i]; best.sort((a, b) => a[0] - b[0]); }
+    }
+  }
+  return best;
+};
+// The reference into Anny's frame: a translation, refined on the nearest points (the reference stands where Anny was
+// fitted to it, a few cm off in depth).
+const off = new THREE.Vector3();
+for (let it = 0; it < 10; it++) {
+  const d = [[], [], []];
+  for (let i = 0; i < tp.count; i += 5) { const x = tp.getX(i) + off.x, y = tp.getY(i) + off.y, z = tp.getZ(i) + off.z, b = nearest(x, y, z, 1)[0]; if (!b || b[0] > 0.01) continue; const j = b[1]; d[0].push(ap[j * 3] - x); d[1].push(ap[j * 3 + 1] - y); d[2].push(ap[j * 3 + 2] - z); }
+  const med = (a) => (a.sort((u, v) => u - v), a[a.length >> 1] ?? 0);
+  off.x += med(d[0]); off.y += med(d[1]); off.z += med(d[2]);
+}
+geo.translate(off.x, off.y, off.z);
+const si = skin.geometry.attributes.skinIndex, sw = skin.geometry.attributes.skinWeight;
+const SI = new Uint16Array(tp.count * 4), SW = new Float32Array(tp.count * 4), dists = [];
+for (let i = 0; i < tp.count; i++) {
+  const near = nearest(tp.getX(i), tp.getY(i), tp.getZ(i), 3);
+  dists.push(Math.sqrt(near[0]?.[0] ?? 1));
+  const acc = new Map();
+  let ws = 0;
+  for (const [d, j] of near) { const w = 1 / (Math.sqrt(d) + 0.002); ws += w; for (let c = 0; c < 4; c++) { const b = si.getComponent(j, c), v = sw.getComponent(j, c) * w; if (v) acc.set(b, (acc.get(b) ?? 0) + v); } }
+  const top = [...acc].sort((a, b) => b[1] - a[1]).slice(0, 4), s = top.reduce((a, t) => a + t[1], 0) || 1;
+  top.forEach(([b, v], c) => { SI[i * 4 + c] = b; SW[i * 4 + c] = v / s; });
+}
+geo.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(SI, 4));
+geo.setAttribute('skinWeight', new THREE.Float32BufferAttribute(SW, 4));
+dists.sort((a, b) => a - b);
+// Bound to the skeleton as it stands (posed as fitted): that pose is its rest.
+const mesh = new THREE.SkinnedMesh(geo, tm.material);
+mesh.name = 'body';
+const meshes = []; A.scene.traverse((o) => { if (o.isMesh) meshes.push(o); });
+for (const m of meshes) m.parent.remove(m);
+A.scene.add(mesh);
+A.scene.updateMatrixWorld(true);
+sk.calculateInverses();
+mesh.bind(sk, new THREE.Matrix4());
+const glb = await new GLTFExporter().parseAsync(A.scene, { binary: true, animations: [] });
+const b = new Uint8Array(glb); let s = ''; for (let i = 0; i < b.length; i += 0x8000) s += String.fromCharCode(...b.subarray(i, i + 0x8000));
+window.__out = { glb: btoa(s), offset: off.toArray().map((x) => +x.toFixed(4)), median: +(dists[dists.length >> 1] * 1000).toFixed(1), p95: +(dists[Math.floor(dists.length * 0.95)] * 1000).toFixed(1) };
+</script>`;
+const server = http.createServer((req, res) => {
+  const url = decodeURIComponent(req.url.split('?')[0]);
+  if (url === '/') return res.writeHead(200, { 'content-type': 'text/html' }).end(page);
+  if (url === '/ref.glb') return res.writeHead(200, { 'content-type': 'application/octet-stream' }).end(simplified);
+  const f = url === '/anny.glb' ? annyPath : url.startsWith('/three/') ? path.join(repo, 'node_modules/three', url.slice(7)) : null;
+  if (!f || !fs.existsSync(f)) return res.writeHead(404).end();
+  res.writeHead(200, { 'content-type': f.endsWith('.js') ? 'text/javascript' : 'application/octet-stream' }).end(fs.readFileSync(f));
+});
+await new Promise((r) => server.listen(0, '127.0.0.1', r));
+const browser = await chromium.launch({ args: ['--no-proxy-server'] });
+const tab = await browser.newPage();
+tab.on('pageerror', (e) => console.error('page:', e.message));
+await tab.goto(`http://127.0.0.1:${server.address().port}/`);
+await tab.waitForFunction(() => window.__out, null, { timeout: 600000, polling: 1000 });
+const out = await tab.evaluate(() => window.__out);
+await browser.close();
+server.close();
+
+// 4-5. Renamed and packed.
+const doc = await io.readBinary(Buffer.from(out.glb, 'base64'));
+let renamed = 0;
+// (three.js drops the dots from node names on load: upperarm01.L came out as upperarm01L.)
+const SAN = Object.fromEntries(Object.entries(RENAME).map(([k, v]) => [k.replace(/[\[\]\.:\/]/g, '').replace(/\s/g, '_'), v]));
+for (const nd of doc.getRoot().listNodes()) { const to = RENAME[nd.getName()] ?? SAN[nd.getName()]; if (to) (nd.setName(to), renamed++); }
+await doc.transform(
+  prune(),
+  dedup(),
+  textureCompress({ encoder: sharp, targetFormat: 'webp', slots: /^(normalTexture|metallicRoughnessTexture|occlusionTexture)$/, resize: [512, 512], quality: 85 }),
+  textureCompress({ encoder: sharp, targetFormat: 'webp', resize: [1024, 1024], quality: 82 }),
+  quantize(),
+  meshopt({ encoder: MeshoptEncoder }),
+);
+await io.write(outPath, doc);
+console.log(`${outPath}: ${Math.round(tris0)} -> ${Math.round(tris1)} triangles, ${renamed} bones renamed, offset ${out.offset}, to Anny's skin median ${out.median} mm, p95 ${out.p95} mm, ${(fs.statSync(outPath).size / 1024).toFixed(0)} KB`);

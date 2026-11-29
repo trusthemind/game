@@ -2352,7 +2352,8 @@ export class CharacterView {
     const byOurs = new Map<string, THREE.Bone>();
     const pairs = new Map<THREE.Bone, { ours: THREE.Bone; oRest: THREE.Quaternion; tRest: THREE.Quaternion }>();
     for (const t of order) {
-      const name = ourBoneFor(t.name);
+      // (A model already on our rig, our bone names (tools/assets/anny/ref_body.mjs): each bone is ours of that name.)
+      const name = ourBoneFor(t.name) ?? (ours.getBoneByName(t.name) ? t.name : undefined);
       const o = name ? ours.getBoneByName(name) : undefined;
       if (!name || !o || byOurs.has(name)) continue;
       byOurs.set(name, t);
