@@ -18,6 +18,10 @@ export interface AssetLibrary {
   /** Modelled human bodies (faces, eyes, eyebrows, PBR skin) + hairstyles, same skeleton. */
   humanM: GLTF | null;
   humanF: GLTF | null;
+  /** The default bodies on the Anny rig: the fit references themselves (human_<sex>_ref.glb,
+   * tools/assets/anny/ref_body.mjs), their underwear painted on; humanM / humanF (Anny's) with the 'nude' setting. */
+  humanRefM?: GLTF | null;
+  humanRefF?: GLTF | null;
   hair: Map<string, THREE.SkinnedMesh>;
   clips: Map<string, THREE.AnimationClip>;
   weapons: Map<string, THREE.Object3D>;
@@ -136,8 +140,8 @@ export function loadAssets(onProgress?: (p: number) => void): Promise<AssetLibra
     for (const c of g.scene.children) m.set(c.name, c);
     return m;
   };
-  pending = Promise.all([load('character'), load('character_f').catch(() => null), load('weapons'), load('melee'), load('props'), load('nature'), load('mods'), load(`human_m${HUMAN_SUFFIX}`).catch(() => null), load(`human_f${HUMAN_SUFFIX}`).catch(() => null), load('hair').catch(() => null), load('furniture').catch(() => null), load('gear').catch(() => null), load('vehicles').catch(() => null), load('furniture_sf').catch(() => null), HUMAN_SUFFIX ? null : preloadIdentityTextures(), ANNY_SKELETON ? load('character_anny') : null]).then(
-    ([character, characterF, weapons, melee, props, nature, mods, humanM, humanF, hairDoc, furniture, gearDoc, vehicleDoc, furnitureSf, , clipDoc]) => {
+  pending = Promise.all([load('character'), load('character_f').catch(() => null), load('weapons'), load('melee'), load('props'), load('nature'), load('mods'), load(`human_m${HUMAN_SUFFIX}`).catch(() => null), load(`human_f${HUMAN_SUFFIX}`).catch(() => null), load('hair').catch(() => null), load('furniture').catch(() => null), load('gear').catch(() => null), load('vehicles').catch(() => null), load('furniture_sf').catch(() => null), HUMAN_SUFFIX ? null : preloadIdentityTextures(), ANNY_SKELETON ? load('character_anny') : null, ANNY_SKELETON ? load('human_m_ref').catch(() => null) : null, ANNY_SKELETON ? load('human_f_ref').catch(() => null) : null]).then(
+    ([character, characterF, weapons, melee, props, nature, mods, humanM, humanF, hairDoc, furniture, gearDoc, vehicleDoc, furnitureSf, , clipDoc, humanRefM, humanRefF]) => {
       const hair = new Map<string, THREE.SkinnedMesh>();
       hairDoc?.scene.traverse((o) => {
         const sm = o as THREE.SkinnedMesh;
@@ -162,7 +166,7 @@ export function loadAssets(onProgress?: (p: number) => void): Promise<AssetLibra
           const m = o as THREE.Mesh;
           if (m.isMesh && !(m as THREE.SkinnedMesh).isSkinnedMesh) m.geometry = toCreasedNormals(m.geometry, (40 * Math.PI) / 180);
         });
-      ready = { character, characterF, humanM, humanF, hair, clips, weapons: byName(weapons), melee: byName(melee), mods: byName(mods), props: byName(props), nature: byName(nature), furniture: furniture ? byName(furniture) : new Map(), gear: gearDoc ? byName(gearDoc) : new Map(), bodies: new Map(), vehicles: vehicleDoc ? byName(vehicleDoc) : new Map() };
+      ready = { character, characterF, humanM, humanF, humanRefM, humanRefF, hair, clips, weapons: byName(weapons), melee: byName(melee), mods: byName(mods), props: byName(props), nature: byName(nature), furniture: furniture ? byName(furniture) : new Map(), gear: gearDoc ? byName(gearDoc) : new Map(), bodies: new Map(), vehicles: vehicleDoc ? byName(vehicleDoc) : new Map() };
       addSketchfabFurniture(ready.furniture, furnitureSf);
       return ready;
     },

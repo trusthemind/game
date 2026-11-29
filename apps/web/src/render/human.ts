@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import * as SkeletonUtils from 'three/examples/jsm/utils/SkeletonUtils.js';
 import type { AssetLibrary } from './assets';
 import { takeIdentityMorphs } from './faceIdentity';
+import { nudity } from './nudity';
 
 export interface HumanParts {
   model: THREE.Object3D;
@@ -20,6 +21,10 @@ export interface HumanParts {
   meshes: THREE.SkinnedMesh[];
   /** The pack's original body material (texture source for re-tinting). */
   srcMaterial: THREE.MeshStandardMaterial;
+  /** A reference body (human_<sex>_ref.glb): its underwear painted on, no eyes or anatomy of its own. */
+  ref?: boolean;
+  /** The scene it was cloned from (per-source caches key on it). */
+  source: THREE.Object3D;
 }
 
 /**
@@ -44,7 +49,9 @@ export function pelvisRetarget(body: THREE.SkinnedMesh, sex: 'm' | 'f'): [number
 
 /** Clone a modelled human body (own skeleton per instance). Null when the pack isn't available. */
 export function cloneHuman(lib: AssetLibrary, sex: 'm' | 'f'): HumanParts | null {
-  const src = sex === 'f' ? lib.humanF : lib.humanM;
+  // The reference bodies by default; Anny's (underwear and anatomy of their own) with the 'nude' setting.
+  const ref = nudity() === 'nude' ? null : sex === 'f' ? lib.humanRefF : lib.humanRefM;
+  const src = ref ?? (sex === 'f' ? lib.humanF : lib.humanM);
   if (!src) return null;
   // Face identities are baked on the CPU (faceIdentity.ts): their morph targets off the source, once.
   takeIdentityMorphs(src.scene);
@@ -66,6 +73,7 @@ export function cloneHuman(lib: AssetLibrary, sex: 'm' | 'f'): HumanParts | null
     rest.find((m) => m.name === 'body') ??
     byMat(/Superhero/) ??
     [...rest].sort((a, b) => b.geometry.attributes.position!.count - a.geometry.attributes.position!.count)[0]!;
+  if (ref) body.material && (((body.material as THREE.Material).userData.refBody = true));
   for (const m of anatomy) m.visible = false;
   // The Anny bodies' eye shells: an opaque conjunctiva over the whole eyeball (white eyes, no iris in
   // the game's light) and a clear cornea; the eyeball's own wet material is enough.
@@ -86,6 +94,8 @@ export function cloneHuman(lib: AssetLibrary, sex: 'm' | 'f'): HumanParts | null
     anatomy,
     meshes,
     srcMaterial: body.material as THREE.MeshStandardMaterial,
+    ref: !!ref,
+    source: src.scene,
   };
 }
 

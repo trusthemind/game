@@ -7,7 +7,8 @@
 //    points: ~7 mm median), each vertex takes the skin weights of the 3 nearest Anny skin vertices (by distance);
 //  - bound to Anny's skeleton in that pose; the bones renamed to the game's (build_human.mjs RENAME).
 //
-//   node tools/assets/anny/ref_body.mjs <replica.glb> <opensculptboy export with the pose clip.glb> apps/web/public/models/bodies/ref_<sex>.glb
+//   node tools/assets/anny/ref_body.mjs <replica.glb> <opensculptboy export with the pose clip.glb> apps/web/public/models/bodies/ref_<sex>.glb [apps/web/public/models/human_<sex>_ref.glb]
+// The 4th: the same as the game's body (Anny's rig at rest, its skin mesh named `body`), the default one.
 import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
@@ -40,6 +41,7 @@ import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
 const L = new GLTFLoader();
 const [A, T] = await Promise.all([L.loadAsync('/anny.glb'), L.loadAsync('/ref.glb')]);
 const clip = A.animations.find((c) => c.name === 'pose');
+const restTRS = []; A.scene.traverse((o) => { if (o.isBone) restTRS.push([o, o.quaternion.clone(), o.position.clone()]); });
 if (clip) { const mx = new THREE.AnimationMixer(A.scene); mx.clipAction(clip).play(); mx.setTime(0); }
 A.scene.updateMatrixWorld(true);
 let skin; A.scene.traverse((o) => { if (o.isSkinnedMesh && o.material.name === 'skin') skin = o; });
@@ -89,6 +91,36 @@ for (let i = 0; i < tp.count; i++) {
 geo.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(SI, 4));
 geo.setAttribute('skinWeight', new THREE.Float32BufferAttribute(SW, 4));
 dists.sort((a, b) => a - b);
+// The game body version (human_<sex>_ref.glb: a drop-in for Anny's own body mesh): the vertices taken back to Anny's
+// rest pose through their own skinning (inverse of the blend of the posed bones), bound like Anny's skin.
+const humanGlb = await (async () => {
+  sk.update();
+  const bm = sk.boneMatrices, M = new THREE.Matrix4(), Mi = new THREE.Matrix4(), tmp = new THREE.Matrix4();
+  const rest = geo.clone(), rp = rest.attributes.position, rn = rest.attributes.normal, v = new THREE.Vector3();
+  for (let i = 0; i < rp.count; i++) {
+    M.set(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
+    for (let c = 0; c < 4; c++) { const w = SW[i * 4 + c]; if (!w) continue; tmp.fromArray(bm, SI[i * 4 + c] * 16); for (let e = 0; e < 16; e++) M.elements[e] += tmp.elements[e] * w; }
+    Mi.copy(skin.bindMatrixInverse).multiply(M).multiply(skin.bindMatrix).invert();
+    v.fromBufferAttribute(rp, i).applyMatrix4(Mi); rp.setXYZ(i, v.x, v.y, v.z);
+    if (rn) { v.fromBufferAttribute(rn, i).transformDirection(Mi); rn.setXYZ(i, v.x, v.y, v.z); }
+  }
+  for (const [bone, q, pp] of restTRS) (bone.quaternion.copy(q), bone.position.copy(pp));
+  A.scene.updateMatrixWorld(true);
+  const hm = new THREE.SkinnedMesh(rest, tm.material);
+  hm.name = 'body';
+  hm.material.name = 'skin';
+  const meshes0 = []; A.scene.traverse((o) => { if (o.isMesh) meshes0.push(o); });
+  for (const m of meshes0) m.parent.remove(m);
+  A.scene.add(hm);
+  hm.bind(new THREE.Skeleton(sk.bones, sk.boneInverses.map((x) => x.clone())), skin.bindMatrix.clone());
+  const r = await new GLTFExporter().parseAsync(A.scene, { binary: true, animations: [] });
+  A.scene.remove(hm);
+  const u = new Uint8Array(r); let s2 = ''; for (let i = 0; i < u.length; i += 0x8000) s2 += String.fromCharCode(...u.subarray(i, i + 0x8000));
+  // Posed again, for the whole-model version below.
+  if (clip) { const mx = new THREE.AnimationMixer(A.scene); mx.clipAction(clip).play(); mx.setTime(0); }
+  A.scene.updateMatrixWorld(true);
+  return btoa(s2);
+})();
 // Bound to the skeleton as it stands (posed as fitted): that pose is its rest.
 const mesh = new THREE.SkinnedMesh(geo, tm.material);
 mesh.name = 'body';
@@ -100,7 +132,7 @@ sk.calculateInverses();
 mesh.bind(sk, new THREE.Matrix4());
 const glb = await new GLTFExporter().parseAsync(A.scene, { binary: true, animations: [] });
 const b = new Uint8Array(glb); let s = ''; for (let i = 0; i < b.length; i += 0x8000) s += String.fromCharCode(...b.subarray(i, i + 0x8000));
-window.__out = { glb: btoa(s), offset: off.toArray().map((x) => +x.toFixed(4)), median: +(dists[dists.length >> 1] * 1000).toFixed(1), p95: +(dists[Math.floor(dists.length * 0.95)] * 1000).toFixed(1) };
+window.__out = { glb: btoa(s), humanGlb, offset: off.toArray().map((x) => +x.toFixed(4)), median: +(dists[dists.length >> 1] * 1000).toFixed(1), p95: +(dists[Math.floor(dists.length * 0.95)] * 1000).toFixed(1) };
 </script>`;
 const server = http.createServer((req, res) => {
   const url = decodeURIComponent(req.url.split('?')[0]);
@@ -135,4 +167,33 @@ await doc.transform(
   meshopt({ encoder: MeshoptEncoder }),
 );
 await io.write(outPath, doc);
+
+// The game body (4th argument): renamed, the grey underwear in its colour map marked by alpha 128 (the skin shader
+// leaves it untinted: render/character.ts), packed.
+const humanPath = process.argv[5] && path.resolve(process.argv[5]);
+if (humanPath) {
+  const hd = await io.readBinary(Buffer.from(out.humanGlb, 'base64'));
+  for (const nd of hd.getRoot().listNodes()) { const to = RENAME[nd.getName()] ?? SAN[nd.getName()]; if (to) nd.setName(to); }
+  const t = hd.getRoot().listMaterials()[0].getBaseColorTexture();
+  const { data, info } = await sharp(Buffer.from(t.getImage())).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+  let marked = 0;
+  const mean = [0, 0, 0]; let nm = 0;
+  for (let i = 0; i < data.length; i += 4) {
+    const r = data[i], g = data[i + 1], b2 = data[i + 2], mx = Math.max(r, g, b2), mn = Math.min(r, g, b2);
+    if (mx > 60 && (mx - mn) / mx < 0.12) (data[i + 3] = 128), marked++;
+    else if (r - b2 > 25 && mx > 70) (mean[0] += r, mean[1] += g, mean[2] += b2, nm++);
+  }
+  t.setImage(new Uint8Array(await sharp(data, { raw: info }).png().toBuffer())).setMimeType('image/png');
+  await hd.transform(
+    prune(),
+    dedup(),
+    textureCompress({ encoder: sharp, targetFormat: 'webp', slots: /^(normalTexture|metallicRoughnessTexture|occlusionTexture)$/, resize: [512, 512], quality: 85 }),
+    textureCompress({ encoder: sharp, targetFormat: 'webp', resize: [1024, 1024], quality: 82 }),
+    quantize(),
+    meshopt({ encoder: MeshoptEncoder }),
+  );
+  await io.write(humanPath, hd);
+  const hex = mean.map((v) => Math.round(v / nm).toString(16).padStart(2, '0')).join('');
+  console.log(`${humanPath}: game body, ${marked} cloth texels marked, skin mean #${hex}, ${(fs.statSync(humanPath).size / 1024).toFixed(0)} KB`);
+}
 console.log(`${outPath}: ${Math.round(tris0)} -> ${Math.round(tris1)} triangles, ${renamed} bones renamed, offset ${out.offset}, to Anny's skin median ${out.median} mm, p95 ${out.p95} mm, ${(fs.statSync(outPath).size / 1024).toFixed(0)} KB`);

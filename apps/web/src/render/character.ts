@@ -1126,6 +1126,8 @@ function shellMat(spec: ArmorSpec, color: number, k: number, u: WorldUniforms): 
 const TEX_SKIN = new THREE.Color(0xa67350);
 /** The same for the Anny bodies (the default skeleton; their baked skin, the underwear band left out), per sex. */
 const TEX_SKIN_ANNY = { m: new THREE.Color(0x98725e), f: new THREE.Color(0xa37c68) };
+/** The reference bodies' (human_<sex>_ref.glb; tools/assets/anny/ref_body.mjs prints them). */
+const TEX_SKIN_REF = { m: new THREE.Color(0xa07965), f: new THREE.Color(0xae8571) };
 /** The face identities' eyes and brows (faceIdentity.ts); the Anny bodies keep their own (their face morphs mark
  * their materials as identity ones, and the identity atlas is laid out for the MPFB eyes). */
 const idTexMat: typeof identityTexturedMaterial = (kind, sex, mix, src) => (ANNY_SKELETON ? src : identityTexturedMaterial(kind, sex, mix, src));
@@ -1268,7 +1270,7 @@ function humanBodyMaterial(
   // their ORM map (roughness 1 scales it as baked) and the sheen of their physical material.
   if (!src.roughnessMap) m.roughness = 0.75;
   const tint = new THREE.Color(a.skin);
-  const texSkin = ANNY_SKELETON ? TEX_SKIN_ANNY[a.sex] : TEX_SKIN;
+  const texSkin = src.userData.refBody ? TEX_SKIN_REF[a.sex] : ANNY_SKELETON ? TEX_SKIN_ANNY[a.sex] : TEX_SKIN;
   tint.r /= texSkin.r;
   tint.g /= texSkin.g;
   tint.b /= texSkin.b;
@@ -1969,7 +1971,7 @@ export class CharacterView {
     this.human = human;
     if (human) this.restPose = human.body.skeleton.bones.map((b) => [b.position.clone(), b.quaternion.clone(), b.scale.clone()]);
     const src = human
-      ? (look.sex === 'f' ? lib.humanF! : lib.humanM!).scene
+      ? human.source
       : look.sex === 'f' && lib.characterF
         ? lib.characterF.scene
         : lib.character.scene;
@@ -2183,7 +2185,7 @@ export class CharacterView {
   private coverUnderwear(): void {
     const human = this.human;
     this.nudeV = nudityVersion();
-    if (human && ANNY_SKELETON) this.annyNude();
+    if (human && ANNY_SKELETON && !human.ref) this.annyNude();
     if (!human || (!human.underwear.length && !human.anatomy.length)) return;
     const kit = kitFor(this.look);
     const top = kit.some((k) => k.slot === 'top');

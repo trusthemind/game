@@ -175,6 +175,12 @@ Left:
   thighs bake darker (Tripo reference).
 - The twist bones take half the hand's and the foot's roll; the upper-arm and thigh twist bones and shoulder01 hold
   their rest (drive them like `driveHelpers` if the shoulders pinch).
+- The default bodies are the 3D references themselves (owner, 2026-11-29: they look better than the Anny bakes):
+  human_<sex>_ref.glb (tools/assets/anny/ref_body.mjs: the Tripo mesh at 20k triangles, skinned to the Anny rig by
+  the nearest Anny skin, taken back to its rest pose), loaded beside Anny's; human.ts cloneHuman takes them unless
+  the setting is 'nude' (their underwear is painted on), then Anny's. Left: no eyes, lashes or face shapes of their
+  own (a painted face: no mouth later on these bodies); the ragged hem of the reference's shorts is in the texture;
+  check runs, crouches and clothes in motion on them.
 - Underwear and the 'nude (adults only)' setting on the Anny bodies (2026-11-29): their skin has no underwear in
   it; the underwear is a shell generated over the body's own skin as the reference wears it (straight waistband,
   leg openings, sports bra: tools/assets/anny/nude_skin.mjs, run after build_human.mjs), drawn with 'nevernude';
