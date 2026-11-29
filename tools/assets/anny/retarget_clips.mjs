@@ -46,7 +46,9 @@ src.scene.updateMatrixWorld(true); rig.scene.updateMatrixWorld(true);
 const AIM = {};
 const TRUNK = new Set(['pelvis', 'spine_01', 'spine_02', 'spine_03', 'neck_01', 'Head']);
 for (const s of ['l', 'r']) {
-  Object.assign(AIM, { ['clavicle_' + s]: 'upperarm_' + s, ['upperarm_' + s]: 'lowerarm_' + s, ['lowerarm_' + s]: 'hand_' + s, ['hand_' + s]: 'middle_01_' + s, ['thigh_' + s]: 'calf_' + s, ['calf_' + s]: 'foot_' + s, ['foot_' + s]: 'ball_' + s });
+  // (Not the clavicles: turned to point as ours do, forward and in, they drew the shoulders 8-14 cm together; their
+  // own rest kept, they take our turns from it, as the trunk does.)
+  Object.assign(AIM, { ['upperarm_' + s]: 'lowerarm_' + s, ['lowerarm_' + s]: 'hand_' + s, ['hand_' + s]: 'middle_01_' + s, ['thigh_' + s]: 'calf_' + s, ['calf_' + s]: 'foot_' + s, ['foot_' + s]: 'ball_' + s });
   for (const f of ['thumb', 'index', 'middle', 'ring', 'pinky']) { AIM[f + '_01_' + s] = f + '_02_' + s; AIM[f + '_02_' + s] = f + '_03_' + s; }
 }
 const depth = (b) => { let d = 0; for (let o = b.parent; o; o = o.parent) d++; return d; };
@@ -95,6 +97,8 @@ const sampleLoop = (scene, clip, read) => {
 const uIdle = src.animations.find((c) => c.name === 'Idle_Loop'), rIdle = ref.animations.find((c) => c.name === 'idle');
 if (!uIdle || !rIdle) throw new Error('no idle clip to take the neutral from');
 const oNeutral = sampleLoop(src.scene, uIdle, () => [...TRUNK].map((n) => [n, wq(U.getBoneByName(n), new THREE.Quaternion())]));
+// Our upper arms' world turn in our idle (the deltoid helpers follow the arm from there).
+const armIdle = sampleLoop(src.scene, uIdle, () => ['upperarm_l', 'upperarm_r'].map((n) => [n, wq(U.getBoneByName(n), new THREE.Quaternion())]));
 const BY_GAME = Object.fromEntries(Object.entries(RENAME).map(([a, b]) => [b, a]));
 const refBone = (n) => ref.scene.getObjectByName(BY_GAME[n] ?? n);
 const HOLD = order.filter((b) => /^pelvis_spine|^neck_0[23]$/.test(b.name));
@@ -120,7 +124,7 @@ for (const sd of ['l', 'r']) {
 const shoulder = new Map();
 for (const sd of ['l', 'r']) {
   const h = T.getBoneByName('clavicle_out_' + sd), c = T.getBoneByName('clavicle_' + sd), u = T.getBoneByName('upperarm_' + sd);
-  if (h && pairs.get(c) && pairs.get(u)) shoulder.set(h, { c: pairs.get(c), u: pairs.get(u), rest: h.getWorldQuaternion(new THREE.Quaternion()) });
+  if (h && pairs.get(c) && pairs.get(u)) shoulder.set(h, { c: pairs.get(c), u: pairs.get(u), rest: h.getWorldQuaternion(new THREE.Quaternion()), uIdle: armIdle.get('upperarm_' + sd) });
 }
 const tPelRest = tPel.position.clone();
 const uPelRest = wp(uPel);
@@ -187,10 +191,12 @@ for (const clip of src.animations) {
         // The deltoid helper (MakeHuman shoulder01, between the clavicle and the upper arm; the shoulder's cap is
         // weighted to it): half-way between the clavicle's turn and the upper arm's, as engines drive it. Held at
         // its rest it stayed behind as the arm came forward to aim: a hump over the shoulder.
-        const { c, u, rest } = shoulder.get(b);
+        // (Measured from the idle, a share of 0.3: it sits in the chain between the clavicle and the upper arm, so
+        // its turn moves the shoulder joint; half the arm's turn from our T-pose rest drew the shoulders 8 cm in.)
+        const { c, u, rest, uIdle } = shoulder.get(b);
         const dC = wq(c.o, new THREE.Quaternion()).multiply(c.oRest.clone().invert());
-        const dU = wq(u.o, new THREE.Quaternion()).multiply(u.oRest.clone().invert());
-        const w = dC.slerp(dU, 0.5).multiply(rest);
+        const dU = wq(u.o, new THREE.Quaternion()).multiply(uIdle.clone().invert());
+        const w = new THREE.Quaternion().slerp(dU, 0.3).multiply(dC).multiply(rest);
         b.quaternion.copy(wq(b.parent, pq).invert().multiply(w));
       } else if (twistOf_child.has(b)) {
         // The upper arm's twist bone: the other half of its roll (the same axis, in its own frame).
