@@ -110,7 +110,14 @@ export function getAssets(): AssetLibrary | null {
  * `?body=ubc` (also after a `#route?`) loads the old Universal Base Characters ones (human_{m,f}_ubc.glb) to compare
  * or roll back.
  */
-const HUMAN_SUFFIX = typeof window !== 'undefined' && /[?&]body=ubc(&|#|$)/.test(window.location.href) ? '_ubc' : '';
+const HREF = typeof window !== 'undefined' ? window.location.href : '';
+/**
+ * `?skel=anny`: the Anny bodies on their own MakeHuman rig (116 bones: twist bones, shoulders, jaw, tongue; ours
+ * renamed onto it, tools/assets/anny/build_human.mjs) and the clips retargeted to it (character_anny.glb,
+ * retarget_clips.mjs).
+ */
+export const ANNY_SKELETON = /[?&]skel=anny(&|#|$)/.test(HREF);
+const HUMAN_SUFFIX = ANNY_SKELETON ? '_anny' : /[?&]body=ubc(&|#|$)/.test(HREF) ? '_ubc' : '';
 /** The old UBC bodies are loaded: they have no face identities. */
 export const UBC_BODIES = HUMAN_SUFFIX === '_ubc';
 
@@ -129,8 +136,8 @@ export function loadAssets(onProgress?: (p: number) => void): Promise<AssetLibra
     for (const c of g.scene.children) m.set(c.name, c);
     return m;
   };
-  pending = Promise.all([load('character'), load('character_f').catch(() => null), load('weapons'), load('melee'), load('props'), load('nature'), load('mods'), load(`human_m${HUMAN_SUFFIX}`).catch(() => null), load(`human_f${HUMAN_SUFFIX}`).catch(() => null), load('hair').catch(() => null), load('furniture').catch(() => null), load('gear').catch(() => null), load('vehicles').catch(() => null), load('furniture_sf').catch(() => null), HUMAN_SUFFIX ? null : preloadIdentityTextures()]).then(
-    ([character, characterF, weapons, melee, props, nature, mods, humanM, humanF, hairDoc, furniture, gearDoc, vehicleDoc, furnitureSf]) => {
+  pending = Promise.all([load('character'), load('character_f').catch(() => null), load('weapons'), load('melee'), load('props'), load('nature'), load('mods'), load(`human_m${HUMAN_SUFFIX}`).catch(() => null), load(`human_f${HUMAN_SUFFIX}`).catch(() => null), load('hair').catch(() => null), load('furniture').catch(() => null), load('gear').catch(() => null), load('vehicles').catch(() => null), load('furniture_sf').catch(() => null), HUMAN_SUFFIX ? null : preloadIdentityTextures(), ANNY_SKELETON ? load('character_anny') : null]).then(
+    ([character, characterF, weapons, melee, props, nature, mods, humanM, humanF, hairDoc, furniture, gearDoc, vehicleDoc, furnitureSf, , clipDoc]) => {
       const hair = new Map<string, THREE.SkinnedMesh>();
       hairDoc?.scene.traverse((o) => {
         const sm = o as THREE.SkinnedMesh;
@@ -141,7 +148,9 @@ export function loadAssets(onProgress?: (p: number) => void): Promise<AssetLibra
         if (p && !hair.has(p.name)) hair.set(p.name, sm);
       });
       const clips = new Map<string, THREE.AnimationClip>();
-      for (const c of character.animations) clips.set(c.name, stripRootMotion(stripStatic(c)));
+      // (The Anny clips come with their root motion already taken out, in world space.)
+      if (clipDoc) for (const c of clipDoc.animations) clips.set(c.name, stripStatic(c));
+      else for (const c of character.animations) clips.set(c.name, stripRootMotion(stripStatic(c)));
       for (const g of [weapons, melee, props, nature, mods])
         g.scene.traverse((o) => {
           if ((o as THREE.Mesh).isMesh) o.castShadow = true;

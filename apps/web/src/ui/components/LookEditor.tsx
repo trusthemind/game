@@ -24,14 +24,14 @@ import {
   type Sex,
 } from '@ashfall/engine';
 import { SKIN_TONES } from '../../render/character';
-import { UBC_BODIES } from '../../render/assets';
+import { ANNY_SKELETON, UBC_BODIES } from '../../render/assets';
 import { IDENTITIES_OFF } from '../../render/faceIdentity';
 
 const HERO_FOR_SEX = (sex: Sex) => Object.keys(HERO_HEADS).filter((id) => HERO_HEADS[id]!.sex === sex);
 import { useProfile } from '../../state/profileStore';
 import { cancelLookThumb, getLookThumb, lookThumbKey, lookThumbStale, lookThumbUrl, onLookThumb, trimLookThumbs, type LookThumbKind } from '../../render/lookThumbs';
 
-const NO_IDENTITIES = UBC_BODIES || IDENTITIES_OFF;
+const NO_IDENTITIES = UBC_BODIES || ANNY_SKELETON || IDENTITIES_OFF;
 
 /** The styles offered per sex (engine hair.ts), grouped in display order. */
 export const HAIR: Record<Sex, string[]> = { m: hairStylesFor('m').map((h) => h.id), f: hairStylesFor('f').map((h) => h.id) };

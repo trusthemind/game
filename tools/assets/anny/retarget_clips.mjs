@@ -1,0 +1,212 @@
+// Retarget the game's clips (character.glb: the Quaternius UAL skeleton) onto the Anny rig of human_<sex>_anny.glb
+// (build_human.mjs: MakeHuman bones, ours renamed): character_anny.glb, the skeleton and the clips (no mesh), loaded
+// with ?skel=anny.
+//
+// In headless three.js: the Anny bones that are ours are first turned to point the way ours do at rest (its A-pose
+// arms out to our T-pose); then, frame by frame (30 fps), each takes the turn ours made from rest (world space), its
+// pelvis follows ours, and the mid-forearm and mid-shin twist bones take half the hand's and the foot's turn round
+// the limb (the wrist and the ankle don't wring). The other bones of its rig keep their rest.
+//
+// The trunk is measured from the idles instead (TRUNK): the reference export's own idle (`opensculptboy export …
+// --animation idle`) is its neutral.
+//
+//   node tools/assets/anny/retarget_clips.mjs apps/web/public/models/character.glb apps/web/public/models/human_m_anny.glb <osb export with idle>.glb apps/web/public/models/character_anny.glb
+import fs from 'node:fs';
+import http from 'node:http';
+import path from 'node:path';
+import { NodeIO } from '@gltf-transform/core';
+import { ALL_EXTENSIONS } from '@gltf-transform/extensions';
+import { dedup, meshopt, prune, resample } from '@gltf-transform/functions';
+import { MeshoptDecoder, MeshoptEncoder } from 'meshoptimizer';
+import { chromium } from 'playwright';
+import { RENAME } from './build_human.mjs';
+
+const [srcPath, rigPath, refPath, outPath] = process.argv.slice(2).map((p) => path.resolve(p));
+const repo = path.resolve(new URL('../../..', import.meta.url).pathname);
+
+const page = `<!doctype html><html><head><meta charset="utf-8">
+<script type="importmap">{"imports":{"three":"/three/build/three.module.js","three/addons/":"/three/examples/jsm/"}}</script></head><body><script type="module">
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
+import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
+const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
+const src = await loader.loadAsync('/src.glb');
+const rig = await loader.loadAsync('/rig.glb');
+// The OpenSculptBoy export the body was built from, with its own idle (original MakeHuman bone names).
+const ref = await loader.loadAsync('/ref.glb');
+const RENAME = ${JSON.stringify(RENAME)};
+const skelOf = (scene) => { let s = null; scene.traverse((o) => { if (o.isSkinnedMesh && !s) s = o.skeleton; }); return s; };
+const U = skelOf(src.scene), T = skelOf(rig.scene);
+src.scene.updateMatrixWorld(true); rig.scene.updateMatrixWorld(true);
+// Our rest: the skeleton as bound.
+// (Its nodes as loaded: Skeleton.pose() would take the bind matrices as world, and this mesh's bindMatrix isn't identity.)
+// The limbs are turned to point the way ours do at rest (its A-pose arms out to our T-pose). The trunk is not: its
+// own curve is kept, and it takes the turns ours makes from our idle on top of its own idle (TRUNK below).
+const AIM = {};
+const TRUNK = new Set(['pelvis', 'spine_01', 'spine_02', 'spine_03', 'neck_01', 'Head']);
+for (const s of ['l', 'r']) {
+  Object.assign(AIM, { ['clavicle_' + s]: 'upperarm_' + s, ['upperarm_' + s]: 'lowerarm_' + s, ['lowerarm_' + s]: 'hand_' + s, ['hand_' + s]: 'middle_01_' + s, ['thigh_' + s]: 'calf_' + s, ['calf_' + s]: 'foot_' + s, ['foot_' + s]: 'ball_' + s });
+  for (const f of ['thumb', 'index', 'middle', 'ring', 'pinky']) { AIM[f + '_01_' + s] = f + '_02_' + s; AIM[f + '_02_' + s] = f + '_03_' + s; }
+}
+const depth = (b) => { let d = 0; for (let o = b.parent; o; o = o.parent) d++; return d; };
+const order = [...T.bones].sort((a, b) => depth(a) - depth(b));
+const bind = new Map(T.bones.map((b) => [b, b.quaternion.clone()]));
+const pairs = new Map();
+for (const t of order) { const o = U.getBoneByName(t.name); if (o && !/twist/.test(t.name)) pairs.set(t, { o, oRest: new THREE.Quaternion(), tRest: new THREE.Quaternion() }); }
+const wp = (b) => b.getWorldPosition(new THREE.Vector3());
+const q = new THREE.Quaternion(), pq = new THREE.Quaternion();
+// World turns off the matrices already updated (parents first; scales are 1): getWorldQuaternion climbs to the root every call.
+const wq = (b, out) => out.setFromRotationMatrix(b.matrixWorld);
+const mp = (b) => new THREE.Vector3().setFromMatrixPosition(b.matrixWorld);
+for (const t of order) {
+  const p = pairs.get(t);
+  t.updateWorldMatrix(false, false);
+  if (!p) continue;
+  const c = AIM[t.name], tc = c && T.getBoneByName(c), oc = c && U.getBoneByName(c);
+  if (tc && oc) {
+    tc.updateWorldMatrix(true, false);
+    const dT = wp(tc).sub(wp(t)), dO = wp(oc).sub(wp(p.o));
+    if (dT.lengthSq() > 1e-10 && dO.lengthSq() > 1e-10) {
+      q.setFromUnitVectors(dT.normalize(), dO.normalize());
+      const w = t.getWorldQuaternion(new THREE.Quaternion()).premultiply(q);
+      t.quaternion.copy(t.parent.getWorldQuaternion(pq).invert().multiply(w));
+      t.updateWorldMatrix(false, true);
+    }
+  }
+}
+for (const [t, p] of pairs) { t.getWorldQuaternion(p.tRest); p.o.getWorldQuaternion(p.oRest); }
+const aligned = new Map(T.bones.map((b) => [b, b.quaternion.clone()]));
+// The trunk's neutral: ours is its Idle_Loop, the Anny one its own idle (each averaged over the loop). The UAL idle
+// stoops (trunk ~7°, neck ~16° forward; the Anny idle ~3° and ~14°), and every clip stoops with it: measured from
+// this neutral, they keep their moves and lose the stoop. The trunk's in-between bones (pelvis_spine05/04,
+// neck_02/03) hold the Anny idle's turns.
+const avg = (qs) => { const a = new THREE.Quaternion(0, 0, 0, 0); for (const x of qs) { const s = a.x * x.x + a.y * x.y + a.z * x.z + a.w * x.w < 0 ? -1 : 1; a.x += s * x.x; a.y += s * x.y; a.z += s * x.z; a.w += s * x.w; } return a.normalize(); };
+const sampleLoop = (scene, clip, read) => {
+  const saved = []; scene.traverse((o) => saved.push([o, o.position.clone(), o.quaternion.clone()]));
+  const mx = new THREE.AnimationMixer(scene); mx.clipAction(clip).play();
+  const K = 16, acc = new Map();
+  for (let i = 0; i < K; i++) { mx.setTime((clip.duration * i) / K); scene.updateMatrixWorld(true); for (const [k, v] of read()) (acc.get(k) ?? acc.set(k, []).get(k)).push(v); }
+  mx.stopAllAction(); mx.uncacheRoot(scene);
+  for (const [o, p, q] of saved) (o.position.copy(p), o.quaternion.copy(q));
+  scene.updateMatrixWorld(true);
+  return new Map([...acc].map(([k, v]) => [k, avg(v)]));
+};
+const uIdle = src.animations.find((c) => c.name === 'Idle_Loop'), rIdle = ref.animations.find((c) => c.name === 'idle');
+if (!uIdle || !rIdle) throw new Error('no idle clip to take the neutral from');
+const oNeutral = sampleLoop(src.scene, uIdle, () => [...TRUNK].map((n) => [n, wq(U.getBoneByName(n), new THREE.Quaternion())]));
+const BY_GAME = Object.fromEntries(Object.entries(RENAME).map(([a, b]) => [b, a]));
+const refBone = (n) => ref.scene.getObjectByName(BY_GAME[n] ?? n);
+const HOLD = order.filter((b) => /^pelvis_spine|^neck_0[23]$/.test(b.name));
+const tNeutral = sampleLoop(ref.scene, rIdle, () => [...[...TRUNK].map((n) => [n, wq(refBone(n), new THREE.Quaternion())]), ...HOLD.map((b) => ['local:' + b.name, refBone(b.name).quaternion.clone()])]);
+src.scene.updateMatrixWorld(true);
+for (const b of HOLD) aligned.set(b, tNeutral.get('local:' + b.name));
+for (const [t, p] of pairs) if (TRUNK.has(t.name)) { p.oRest.copy(oNeutral.get(t.name)); p.tRest.copy(tNeutral.get(t.name)); }
+const tPel = T.getBoneByName('pelvis'), uPel = U.getBoneByName('pelvis'), uRoot = U.getBoneByName('root');
+const tPelRest = tPel.position.clone();
+const uPelRest = wp(uPel);
+const k = wp(tPel).y / Math.max(1e-3, uPelRest.y);
+console.log('pelvis rest ours', uPelRest.toArray().map((v) => v.toFixed(3)).join(','), 'anny', wp(tPel).toArray().map((v) => v.toFixed(3)).join(','), 'root', uRoot && wp(uRoot).toArray().join(','));
+// Twist bones in the middle of the forearm and the shin: [twist bone, its parent (elbow / knee), the hand / foot].
+const twists = ['l', 'r'].flatMap((s) => [['lowerarm_twist_01_' + s, 'lowerarm_' + s, 'hand_' + s], ['calf_twist_01_' + s, 'calf_' + s, 'foot_' + s]])
+  .map(([a, b, c]) => [T.getBoneByName(a), T.getBoneByName(b), T.getBoneByName(c)]).filter((x) => x.every(Boolean));
+const twistRest = twists.map(([tw, par, end]) => {
+  const axis = wp(end).sub(wp(par)).applyQuaternion(par.getWorldQuaternion(new THREE.Quaternion()).invert()).normalize();
+  const rel = par.getWorldQuaternion(new THREE.Quaternion()).invert().multiply(end.getWorldQuaternion(new THREE.Quaternion()));
+  return { axis, rel };
+});
+const twistOf = (d, a) => { const s = d.x * a.x + d.y * a.y + d.z * a.z; const t = new THREE.Quaternion(a.x * s, a.y * s, a.z * s, d.w); return t.lengthSq() < 1e-12 ? t.identity() : t.normalize(); };
+
+const mixer = new THREE.AnimationMixer(src.scene);
+const clips = [];
+const FPS = 30;
+const target = new Map();
+const up0 = new THREE.Vector3();
+const only = new URLSearchParams(location.search).get('only');
+console.log('rig loaded', src.animations.length, 'clips', T.bones.length, 'bones');
+for (const clip of src.animations) {
+  if (only && !clip.name.includes(only)) continue;
+  const t0 = performance.now();
+  mixer.stopAllAction(); mixer.uncacheRoot(src.scene);
+  const act = mixer.clipAction(clip); act.play();
+  const n = Math.max(2, Math.round(clip.duration * FPS) + 1);
+  const times = new Float32Array(n);
+  const qs = new Map(order.map((b) => [b, new Float32Array(n * 4)]));
+  const ps = new Float32Array(n * 3);
+  const rm = clip.name.endsWith('_RM');
+  let rise = 0;
+  if (rm) { mixer.setTime(clip.duration); src.scene.updateMatrixWorld(true); rise = mp(uPel).y; mixer.setTime(0); src.scene.updateMatrixWorld(true); rise -= mp(uPel).y; }
+  for (let i = 0; i < n; i++) {
+    const t = (clip.duration * i) / (n - 1);
+    times[i] = t;
+    mixer.setTime(t);
+    src.scene.updateMatrixWorld(true);
+    // Pelvis: ours' move from rest, without the root's own travel (the game strips root motion).
+    const up = mp(uPel); if (uRoot) { const r = mp(uRoot); up.x -= r.x; up.z -= r.z; }
+    // Root-motion clips (_RM, a vault): the sim moves the actor, so the hips keep their first frame's ground spot
+    // and lose the net climb (assets.ts stripRootMotion does this for ours, Z up; here it's done in world space).
+    if (rm) { if (i === 0) up0.copy(up); up.x = up0.x; up.z = up0.z; up.y -= rise * (i / (n - 1)); }
+    for (const b of order) {
+      const p = pairs.get(b);
+      if (p) {
+        wq(p.o, q).multiply(pq.copy(p.oRest).invert()).multiply(p.tRest);
+        target.set(b, q.clone());
+        b.quaternion.copy(wq(b.parent, pq).invert().multiply(q));
+      } else b.quaternion.copy(aligned.get(b));
+      if (b === tPel) b.position.copy(tPelRest).add(up.clone().sub(uPelRest).multiplyScalar(k));
+      b.updateWorldMatrix(false, false);
+      // Half the hand's / foot's turn round the limb on the twist bone (set as its parent, the elbow, is done).
+      const ti = twists.findIndex(([tw]) => tw === b);
+      if (ti >= 0) {
+        const [tw, par, end] = twists[ti];
+        const endW = target.get(end) ?? wq(end, new THREE.Quaternion());
+        const rel = wq(par, new THREE.Quaternion()).invert().multiply(endW);
+        const d = rel.multiply(twistRest[ti].rel.clone().invert());
+        const half = new THREE.Quaternion().slerp(twistOf(d, twistRest[ti].axis), 0.5);
+        tw.quaternion.copy(half.multiply(aligned.get(tw)));
+        tw.updateWorldMatrix(false, false);
+      }
+      qs.get(b).set(b.quaternion.toArray(), i * 4);
+    }
+    ps.set(tPel.position.toArray(), i * 3);
+  }
+  const tracks = order.map((b) => new THREE.QuaternionKeyframeTrack(b.name + '.quaternion', times, qs.get(b)));
+  tracks.push(new THREE.VectorKeyframeTrack('pelvis.position', times, ps));
+  clips.push(new THREE.AnimationClip(clip.name, clip.duration, tracks));
+  console.log(clip.name, n, 'frames', Math.round(performance.now() - t0), 'ms');
+}
+// The skeleton alone, at its own rest, carries the clips.
+for (const b of T.bones) b.quaternion.copy(bind.get(b));
+tPel.position.copy(tPelRest);
+const meshes = []; rig.scene.traverse((o) => { if (o.isMesh) meshes.push(o); });
+for (const m of meshes) m.parent.remove(m);
+const glb = await new GLTFExporter().parseAsync(rig.scene, { binary: true, animations: clips });
+const b = new Uint8Array(glb); let s = ''; for (let i = 0; i < b.length; i += 0x8000) s += String.fromCharCode(...b.subarray(i, i + 0x8000));
+window.__out = { glb: btoa(s), clips: clips.length, paired: pairs.size, twists: twists.length, k };
+</script></body></html>`;
+
+const server = http.createServer((req, res) => {
+  const url = decodeURIComponent(req.url.split('?')[0]);
+  if (url === '/') return res.writeHead(200, { 'content-type': 'text/html' }).end(page);
+  const file = url === '/src.glb' ? srcPath : url === '/rig.glb' ? rigPath : url === '/ref.glb' ? refPath : url.startsWith('/three/') ? path.join(repo, 'node_modules/three', url.slice(7)) : url.startsWith('/meshopt/') ? path.join(repo, 'node_modules/meshoptimizer', url.slice(9)) : null;
+  if (!file || !fs.existsSync(file)) return res.writeHead(404).end();
+  res.writeHead(200, { 'content-type': file.endsWith('.js') ? 'text/javascript' : 'application/octet-stream' }).end(fs.readFileSync(file));
+});
+await new Promise((r) => server.listen(0, '127.0.0.1', r));
+const browser = await chromium.launch({ args: ['--no-proxy-server'] });
+const tab = await browser.newPage();
+tab.on('pageerror', (e) => console.error('page:', e.message));
+tab.on('console', (m) => console.error('console:', m.text()));
+await tab.goto(`http://127.0.0.1:${server.address().port}/${process.env.ONLY ? '?only=' + process.env.ONLY : ''}`);
+await tab.waitForFunction(() => window.__out, null, { timeout: 1200000, polling: 1000 });
+const out = await tab.evaluate(() => window.__out);
+await browser.close();
+server.close();
+console.log(`${out.clips} clips, ${out.paired} bones paired, ${out.twists} twist bones, pelvis scale ${out.k.toFixed(3)}`);
+
+await MeshoptEncoder.ready;
+const io = new NodeIO().registerExtensions(ALL_EXTENSIONS).registerDependencies({ 'meshopt.decoder': MeshoptDecoder, 'meshopt.encoder': MeshoptEncoder });
+const doc = await io.readBinary(Buffer.from(out.glb, 'base64'));
+await doc.transform(resample(), prune(), dedup(), meshopt({ encoder: MeshoptEncoder }));
+await io.write(outPath, doc);
+console.log(`wrote ${outPath}: ${(fs.statSync(outPath).size / 1024).toFixed(0)} KB`);
