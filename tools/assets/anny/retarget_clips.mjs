@@ -103,6 +103,11 @@ src.scene.updateMatrixWorld(true);
 for (const b of HOLD) aligned.set(b, tNeutral.get('local:' + b.name));
 for (const [t, p] of pairs) if (TRUNK.has(t.name)) { p.oRest.copy(oNeutral.get(t.name)); p.tRest.copy(tNeutral.get(t.name)); }
 const tPel = T.getBoneByName('pelvis'), uPel = U.getBoneByName('pelvis'), uRoot = U.getBoneByName('root');
+// The right arm's bones (the clavicle down, parents first) and their left twins; every bone's world turn at the
+// aligned rest (mirrored arms start from it).
+const restW = new Map(T.bones.map((b) => [b, b.getWorldQuaternion(new THREE.Quaternion())]));
+const rightArm = [];
+T.getBoneByName('clavicle_r')?.traverse((o) => { if (!o.isBone) return; const l = T.getBoneByName(o.name.replace(/_r$/, '_l')); if (l && l !== o) rightArm.push([o, l]); });
 // The upper arms and their twist bones: the arm's axis (towards the twist bone) in the upper arm's rest frame.
 const upperTwist = new Map(), twistOf_child = new Map();
 for (const sd of ['l', 'r']) {
@@ -149,6 +154,7 @@ for (const clip of src.animations) {
   const ps = new Float32Array(n * 3);
   const rm = clip.name.endsWith('_RM');
   const relax = /^Idle_/.test(clip.name) && !/Phone/.test(clip.name);
+  const mirrorArm = clip.name === 'Idle_Loop';
   let rise = 0;
   if (rm) { mixer.setTime(clip.duration); src.scene.updateMatrixWorld(true); rise = mp(uPel).y; mixer.setTime(0); src.scene.updateMatrixWorld(true); rise -= mp(uPel).y; }
   for (let i = 0; i < n; i++) {
@@ -247,6 +253,18 @@ for (const clip of src.animations) {
         l.fo.updateWorldMatrix(false, true);
         for (const b of [l.th, l.ca, l.fo]) qs.get(b).set(b.quaternion.toArray(), i * 4);
       });
+    }
+    if (mirrorArm) {
+      // The plain idle's right arm as the left one mirrored (the UAL idle draws the right one back and rolls it in:
+      // the chest bulged out past it, with a dent where the shoulder meets it). Each bone of the right arm, parents
+      // first, takes its left twin's turn from rest, mirrored across the body's middle (x -> -x).
+      for (const [br, bl] of rightArm) {
+        const dl = wq(bl, new THREE.Quaternion()).multiply(restW.get(bl).clone().invert());
+        const w = new THREE.Quaternion(dl.x, -dl.y, -dl.z, dl.w).multiply(restW.get(br));
+        br.quaternion.copy(wq(br.parent, new THREE.Quaternion()).invert().multiply(w));
+        br.updateWorldMatrix(false, true);
+        qs.get(br).set(br.quaternion.toArray(), i * 4);
+      }
     }
     ps.set(tPel.position.toArray(), i * 3);
   }
