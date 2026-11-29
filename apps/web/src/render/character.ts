@@ -2306,7 +2306,7 @@ export class CharacterView {
     root?: { ours: THREE.Bone; theirs: THREE.Bone; oRest: THREE.Vector3; tRest: THREE.Vector3; k: number };
   } | null = null;
 
-  private bindWholeModel(inst: THREE.Object3D, skel: THREE.Skeleton, ours: THREE.Skeleton): void {
+  private bindWholeModel(_inst: THREE.Object3D, skel: THREE.Skeleton, ours: THREE.Skeleton): void {
     this.root.updateMatrixWorld(true);
     const depth = (b: THREE.Object3D) => {
       let d = 0;
@@ -2395,52 +2395,6 @@ export class CharacterView {
   }
 
   private helpers: { bone: THREE.Bone; drive?: () => void }[] = [];
-
-  /**
-   * Helper bones a whole model's skin can use (rebind.ts maps a MakeHuman rig's limb and deltoid bones to them),
-   * driven from the animated bones every frame, as engines drive twist bones: half of the hand's and the foot's turn
-   * round the forearm and the shin (the wrist and the ankle don't wring like a sweet wrapper), half of the upper
-   * arm's and the thigh's own turn taken back from their upper halves, the deltoid half-way between the clavicle and
-   * the upper arm. Made once, at rest, where the model's own bones sit along the limbs.
-   */
-  private ensureHelpers(): THREE.Bone[] {
-    if (this.helpers.length) return this.helpers.map((h) => h.bone);
-    const sk = this.human!.body.skeleton;
-    const B = (n: string) => sk.getBoneByName(n);
-    const rest = (b: THREE.Bone) => this.restPose[sk.bones.indexOf(b)]?.[1] ?? b.quaternion;
-    const half = (q: THREE.Quaternion) => new THREE.Quaternion().slerp(q, 0.5);
-    const twist = (q: THREE.Quaternion, axis: THREE.Vector3) => {
-      const d = q.x * axis.x + q.y * axis.y + q.z * axis.z;
-      const t = new THREE.Quaternion(axis.x * d, axis.y * d, axis.z * d, q.w);
-      return t.lengthSq() < 1e-12 ? t.identity() : t.normalize();
-    };
-    const add = (name: string, parent: THREE.Bone | undefined, at: THREE.Vector3, drive?: (bone: THREE.Bone) => void) => {
-      if (!parent) return;
-      const bone = new THREE.Bone();
-      bone.name = name;
-      bone.position.copy(at);
-      parent.add(bone);
-      this.helpers.push({ bone, drive: drive && (() => drive(bone)) });
-    };
-    for (const s of ['l', 'r']) {
-      const cl = B(`clavicle_${s}`), ua = B(`upperarm_${s}`), la = B(`lowerarm_${s}`), ha = B(`hand_${s}`);
-      const th = B(`thigh_${s}`), ca = B(`calf_${s}`), fo = B(`foot_${s}`);
-      if (!cl || !ua || !la || !ha || !th || !ca || !fo) continue;
-      // Where the MakeHuman rig has them, as a share of the segment (shoulder01: clavicle -> shoulder, upperarm02 ...).
-      const u0 = rest(ua).clone(), h0 = rest(ha).clone(), t0 = rest(th).clone(), f0 = rest(fo).clone();
-      const armAxis = la.position.clone().normalize(), foreAxis = ha.position.clone().normalize();
-      const thighAxis = ca.position.clone().normalize(), shinAxis = fo.position.clone().normalize();
-      add(`shoulder_helper_${s}`, cl, ua.position.clone().multiplyScalar(0.58), (b) => b.quaternion.copy(half(ua.quaternion.clone().multiply(u0.clone().invert()))));
-      add(`upperarm_roll_${s}`, ua, new THREE.Vector3(), (b) => b.quaternion.copy(half(twist(u0.clone().invert().multiply(ua.quaternion), armAxis).invert())));
-      add(`upperarm_twist_${s}`, ua, la.position.clone().multiplyScalar(0.31));
-      add(`lowerarm_twist_${s}`, la, ha.position.clone().multiplyScalar(0.46), (b) => b.quaternion.copy(half(twist(ha.quaternion.clone().multiply(h0.clone().invert()), foreAxis))));
-      add(`thigh_roll_${s}`, th, new THREE.Vector3(), (b) => b.quaternion.copy(half(twist(t0.clone().invert().multiply(th.quaternion), thighAxis).invert())));
-      add(`thigh_twist_${s}`, th, ca.position.clone().multiplyScalar(0.27));
-      add(`calf_twist_${s}`, ca, fo.position.clone().multiplyScalar(0.49), (b) => b.quaternion.copy(half(twist(fo.quaternion.clone().multiply(f0.clone().invert()), shinAxis))));
-    }
-    this.model.updateMatrixWorld(true);
-    return this.helpers.map((h) => h.bone);
-  }
 
   private driveHelpers(): void {
     for (const h of this.helpers) h.drive?.();
