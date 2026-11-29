@@ -155,7 +155,30 @@ animations (others can be found). Open candidates, checked 2026-11-28:
   animations retargeted to it (owner: other animation sets are fine).
 Mouth movement itself: later (owner, 2026-11-28).
 
-## 10. Whole models on their own skeleton; our skeleton and clips are the weak part
+## 10. Done 2026-11-29: the game runs on the Anny skeleton
+
+The default bodies are the Anny ones on their own MakeHuman rig (`human_<sex>_anny.glb`, 116 bones;
+`tools/assets/anny/build_human.mjs` renames its bones to ours where they are the same joint, so gear, IK, weapons
+and hair find them). The 52 UAL clips are retargeted to it offline (`character_anny.glb`,
+`tools/assets/anny/retarget_clips.mjs`): the limbs aligned to ours at rest, the trunk measured from the idles (UAL
+Idle_Loop onto Anny's own idle), so the stoop is gone (idle trunk 7.4° → 2.9°, neck 16.4° → 14.5°). `?skel=ual`
+(or `?body=ubc`) brings back the old bodies and skeleton. Checked in CharLab (idle, aim, clothes, vest, helmet,
+pack, Elin, a Rocketbox soldier, both sexes) and in a raid. 4 characters: textures 102 → 43 MB, +26k triangles each.
+Left:
+- The clips are retargeted on the male rig; the female plays them too (her rest differs a little). Retarget per sex
+  if her arms or spine look off.
+- Face identities (faceIdentity.ts) are off on the Anny bodies (their atlas is laid out for the MPFB face); the
+  face shapes to use are Anny's ARKit ones (the mouth, later).
+- The procedural hair and the beard are generated on the Anny head; the modelled (asset) hair is fitted to the MPFB
+  head: check it.
+- The baked underwear band leaves a darker strip above it on the male's belly (bare torso only); the backs of the
+  thighs bake darker (Tripo reference).
+- The twist bones take half the hand's and the foot's roll; the upper-arm and thigh twist bones and shoulder01 hold
+  their rest (drive them like `driveHelpers` if the shoulders pinch).
+- The e2e smoke test fails before and after this change: the character editor opens after "Start" and covers
+  "Deploy" (Save it first).
+
+## 10a. Whole models on their own skeleton (before the switch)
 
 `look.model` (CharLab `&model=anny_f|anny_m|rb_military_m01…`) now keeps the model's own skeleton and proportions:
 `CharacterView.bindWholeModel` points its bones our way once at rest, `driveWholeModel` copies our skeleton's turns

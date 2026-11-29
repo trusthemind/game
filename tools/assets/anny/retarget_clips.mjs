@@ -1,6 +1,6 @@
 // Retarget the game's clips (character.glb: the Quaternius UAL skeleton) onto the Anny rig of human_<sex>_anny.glb
 // (build_human.mjs: MakeHuman bones, ours renamed): character_anny.glb, the skeleton and the clips (no mesh), loaded
-// with ?skel=anny.
+// by default (?skel=ual: the old skeleton and clips).
 //
 // In headless three.js: the Anny bones that are ours are first turned to point the way ours do at rest (its A-pose
 // arms out to our T-pose); then, frame by frame (30 fps), each takes the turn ours made from rest (world space), its

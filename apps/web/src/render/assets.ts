@@ -112,11 +112,11 @@ export function getAssets(): AssetLibrary | null {
  */
 const HREF = typeof window !== 'undefined' ? window.location.href : '';
 /**
- * `?skel=anny`: the Anny bodies on their own MakeHuman rig (116 bones: twist bones, shoulders, jaw, tongue; ours
- * renamed onto it, tools/assets/anny/build_human.mjs) and the clips retargeted to it (character_anny.glb,
- * retarget_clips.mjs).
+ * The Anny bodies on their own MakeHuman rig (116 bones: twist bones, shoulders, jaw, tongue; ours renamed onto it,
+ * tools/assets/anny/build_human.mjs) and the clips retargeted to it (character_anny.glb, retarget_clips.mjs): the
+ * default. `?skel=ual` (or `?body=ubc`) the MPFB (UBC) bodies on the Quaternius UAL skeleton, to compare or roll back.
  */
-export const ANNY_SKELETON = /[?&]skel=anny(&|#|$)/.test(HREF);
+export const ANNY_SKELETON = !/[?&](skel=ual|body=ubc)(&|#|$)/.test(HREF);
 const HUMAN_SUFFIX = ANNY_SKELETON ? '_anny' : /[?&]body=ubc(&|#|$)/.test(HREF) ? '_ubc' : '';
 /** The old UBC bodies are loaded: they have no face identities. */
 export const UBC_BODIES = HUMAN_SUFFIX === '_ubc';

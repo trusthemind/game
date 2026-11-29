@@ -1,4 +1,4 @@
-// Build a game human body (human_<sex>_anny.glb, loaded with ?skel=anny) from an OpenSculptBoy export
+// Build a game human body (human_<sex>_anny.glb, the default body; ?skel=ual the old ones) from an OpenSculptBoy export
 // (`opensculptboy export … --eyes --lashes medium --teeth`, the Anny body and its MakeHuman rig):
 //  - the rig's bones renamed to the game's (pelvis, spine_01…, upperarm_l, hand_l, thumb_01_l…) where they are the
 //    same joint, so everything that looks bones up by name (clips, gear, IK, weapons, hair) finds them; the others

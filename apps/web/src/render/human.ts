@@ -67,7 +67,7 @@ export function cloneHuman(lib: AssetLibrary, sex: 'm' | 'f'): HumanParts | null
     byMat(/Superhero/) ??
     [...rest].sort((a, b) => b.geometry.attributes.position!.count - a.geometry.attributes.position!.count)[0]!;
   for (const m of anatomy) m.visible = false;
-  // The Anny bodies' eye shells (?skel=anny): an opaque conjunctiva over the whole eyeball (white eyes, no iris in
+  // The Anny bodies' eye shells: an opaque conjunctiva over the whole eyeball (white eyes, no iris in
   // the game's light) and a clear cornea; the eyeball's own wet material is enough.
   for (const m of rest) if (/^(cornea|conjunctiva)$/.test(matName(m))) m.visible = false;
   meshes.length = 0;

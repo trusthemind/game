@@ -1123,7 +1123,7 @@ function shellMat(spec: ArmorSpec, color: number, k: number, u: WorldUniforms): 
 
 /** Average skin colour of the pack's body textures (sRGB #a67350); skin tones are applied relative to it. */
 const TEX_SKIN = new THREE.Color(0xa67350);
-/** The same for the Anny bodies (`?skel=anny`; their baked skin, the underwear band left out), per sex. */
+/** The same for the Anny bodies (the default skeleton; their baked skin, the underwear band left out), per sex. */
 const TEX_SKIN_ANNY = { m: new THREE.Color(0x98725e), f: new THREE.Color(0xa37c68) };
 /** The face identities' eyes and brows (faceIdentity.ts); the Anny bodies keep their own (their face morphs mark
  * their materials as identity ones, and the identity atlas is laid out for the MPFB eyes). */
