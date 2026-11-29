@@ -269,3 +269,7 @@ greyscaled for tinting, resized; geometry unchanged):
     ced6b534, 2026-11-28; Higgsfield Terms of Service 4.4 grant commercial use of outputs; no real-person likeness);
     the skin and head baked from them, the underwear repainted flat (tools/assets/anny/underwear_fill.py), packed with
     tools/assets/anny/pack.mjs (colour 1024, other maps 512, WebP, sparse face shapes, meshopt).
+    The same bodies as the game's own (human_f_anny.glb, human_m_anny.glb; tools/assets/anny/build_human.mjs), with
+    the bake's pale halo round the underwear repainted; anny_nude_<sex>[_n|_rm].webp and anny_anatomy_<sex>.json
+    (the 'nude (adults only)' setting): the underwear repainted as skin, its fine detail taken from our MPFB bodies'
+    skin and their anatomy pieces carried over (MPFB2 assets, CC0 1.0; tools/assets/anny/nude_skin.mjs).

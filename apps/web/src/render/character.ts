@@ -38,6 +38,7 @@ import { SCULPT, SCULPT_EYE_GLSL, SCULPT_RIM_GLSL, SCULPT_SKIN_GLSL, faceMarkUni
 import { FACE_ID_GLSL, IDENTITIES_OFF, faceSkinUniforms, identityField, identityTexturedMaterial, identityTint, withAiBody } from './faceIdentity';
 import { ease, newPalm, palmFrame, reachArm, reachPalm, type Arm } from './armIK';
 import { nudity, nudityVersion } from './nudity';
+import { anatomyGeometry, loadAnnyNude, setSkinMaps, skinMaps } from './annyNude';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Appearance
@@ -2182,6 +2183,7 @@ export class CharacterView {
   private coverUnderwear(): void {
     const human = this.human;
     this.nudeV = nudityVersion();
+    if (human && ANNY_SKELETON) this.annyNude();
     if (!human || (!human.underwear.length && !human.anatomy.length)) return;
     const kit = kitFor(this.look);
     const top = kit.some((k) => k.slot === 'top');
@@ -2192,6 +2194,40 @@ export class CharacterView {
     const bare = (m: THREE.Object3D) => !heroBody && !(m.userData.covers === 'top' ? top : pants);
     for (const m of human.underwear) m.visible = bare(m) && !nude;
     for (const m of human.anatomy) m.visible = bare(m) && nude;
+  }
+
+  /**
+   * The Anny bodies (their underwear is in their skin, annyNude.ts): with the 'nude' setting their colour map without
+   * it, and the anatomy pieces (into human.anatomy, so coverUnderwear shows them where no garment covers them).
+   */
+  private annyNudeLoaded = false;
+  private annyNude(): void {
+    const human = this.human!;
+    const asIs = skinMaps(human.srcMaterial, null);
+    if (nudity() !== 'nude') {
+      for (const m of [human.body, ...human.anatomy]) setSkinMaps(m.material as THREE.MeshStandardMaterial, asIs);
+      return;
+    }
+    void loadAnnyNude(this.look.sex).then((n) => {
+      if (!n || this.disposed || !this.human || nudity() !== 'nude') return;
+      const nude = skinMaps(this.human.srcMaterial, n);
+      // (Once per change: coverUnderwear below comes back here.)
+      let fresh = setSkinMaps(this.human.body.material as THREE.MeshStandardMaterial, nude);
+      if (!this.annyNudeLoaded) {
+        this.annyNudeLoaded = fresh = true;
+        const heroBody = !!this.look.model || (!!this.look.hero && !!HERO_HEADS[this.look.hero]?.body);
+        if (!heroBody)
+          for (const piece of n.pieces) {
+            const mat = humanBodyMaterial(this.human.srcMaterial, this.look, this.u, false, false);
+            const m = this.mountSkinned(anatomyGeometry(piece, this.human.body.skeleton), mat, `Anatomy_${piece.name}`);
+            m.userData.covers = 'pants';
+            m.castShadow = this.shadows;
+            this.human.anatomy.push(m);
+          }
+      }
+      for (const m of this.human.anatomy) fresh = setSkinMaps(m.material as THREE.MeshStandardMaterial, nude) || fresh;
+      if (fresh) this.coverUnderwear();
+    });
   }
 
   /** Where the clothes just put on end round the waist, for the body's mask (measureCover): once per body and kit. */
@@ -4051,6 +4087,8 @@ export class CharacterView {
         ? humanBodyMaterial(this.human.srcMaterial, this.look, this.u, true, this.outfitMeshes.length > 0)
         : bodyMaterial(this.look, this.u, true);
     for (const m of this.human?.anatomy ?? []) m.material = humanBodyMaterial(this.human!.srcMaterial, this.look, this.u, true, false);
+    // (The Anny bodies' nude map onto the new materials.)
+    if (this.human && ANNY_SKELETON) this.annyNude();
     if (this.held && this.heldKind === 'gun') {
       // Drop the gun next to the body.
       this.held.position.set(0.5, 0.05, 0.4);

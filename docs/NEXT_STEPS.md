@@ -175,6 +175,12 @@ Left:
   thighs bake darker (Tripo reference).
 - The twist bones take half the hand's and the foot's roll; the upper-arm and thigh twist bones and shoulder01 hold
   their rest (drive them like `driveHelpers` if the shoulders pinch).
+- The 'nude (adults only)' setting on the Anny bodies (2026-11-29): render/annyNude.ts swaps in maps without the
+  underwear and the MPFB anatomy pieces carried onto Anny (tools/assets/anny/nude_skin.mjs, run after
+  build_human.mjs; it also repaints the bake's pale halo round the underwear in the bodies' own map). Left: the
+  dark ragged edge under the woman's bra and the blotchy bake on the thighs (outside what it repaints); the former
+  shorts area is a little darker in light than the belly (its relief is the cloth's: the fit was to a reference in
+  underwear; smoothing it or swapping in the parametric body was tried and looked worse).
 - The e2e smoke test fails before and after this change: the character editor opens after "Start" and covers
   "Deploy" (Save it first).
 
