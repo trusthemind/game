@@ -296,7 +296,9 @@ function taut(f: TorsoField, yLo: number, yHi: Float32Array): Float32Array {
   return out;
 }
 
-const TORSO = /^(pelvis|spine_0\d|clavicle_[lr]|neck_0\d)$/i;
+// (pelvis_l/r, pelvis_spine05/04: the Anny rig's hips and lower belly, all `pelvis` on the UAL one. Without them the
+// torso had a hole at the hips, and a pack strap's end was pulled into it, lifting the whole strap off the body.)
+const TORSO = /^(pelvis|pelvis_[lr]|pelvis_spine0\d|spine_0\d|clavicle_[lr]|neck_0\d)$/i;
 const HEAD = /^head$/i;
 
 /**

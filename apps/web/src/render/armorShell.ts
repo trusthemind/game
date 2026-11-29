@@ -42,7 +42,8 @@ interface Frame {
   k: number;
 }
 
-const TORSO = /^(pelvis|spine_0[123]|clavicle_[lr])$/;
+// (pelvis_l/r, pelvis_spine05/04: the Anny rig's hips and lower belly.)
+const TORSO = /^(pelvis|pelvis_[lr]|pelvis_spine0\d|spine_0[123]|clavicle_[lr])$/;
 
 interface Prepared {
   geo: THREE.BufferGeometry;

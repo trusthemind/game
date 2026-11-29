@@ -143,7 +143,7 @@ export function layerOver(src: THREE.BufferGeometry, toBind: THREE.Matrix4, unde
   const pos = g.attributes.position!;
   const si = g.attributes.skinIndex!;
   const sw = g.attributes.skinWeight!;
-  const torsoBones = new Set(bones.map((b, i) => (/^(pelvis|spine_0[123]|clavicle_[lr])$/i.test(b.name) ? i : -1)).filter((i) => i >= 0));
+  const torsoBones = new Set(bones.map((b, i) => (/^(pelvis|pelvis_[lr]|pelvis_spine0\d|spine_0[123]|clavicle_[lr])$/i.test(b.name) ? i : -1)).filter((i) => i >= 0));
   const n = pos.count;
   const P = new Float32Array(n * 3);
   const W = new Float32Array(n);
