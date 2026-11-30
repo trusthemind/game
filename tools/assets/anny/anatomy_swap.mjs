@@ -209,6 +209,17 @@ for (let i = 0; i < nR; i++) {
   for (let k = 0; k < 3; k++) OUT[i * 3 + k] = p[k] + (shape || dn < 0 ? mv[k] : 0) * W[i];
   drawn++;
 }
+// (The displacement smoothed over the region, its shape kept: point by point onto a different mesh it came lumpy.)
+{
+  const D = new Float32Array(nR * 3);
+  for (let i = 0; i < nR; i++) for (let k = 0; k < 3; k++) D[i * 3 + k] = OUT[i * 3 + k] - R.pos[i * 3 + k];
+  for (let it = 0; it < 6; it++) {
+    const next = Float32Array.from(D);
+    for (let i = 0; i < nR; i++) { if (!W[i]) continue; const a = [D[i * 3], D[i * 3 + 1], D[i * 3 + 2]]; let n = 1; for (const j of adj[i]) { n++; for (let k = 0; k < 3; k++) a[k] += D[j * 3 + k]; } for (let k = 0; k < 3; k++) next[i * 3 + k] = a[k] / n; }
+    D.set(next);
+  }
+  for (let i = 0; i < nR; i++) if (W[i]) for (let k = 0; k < 3; k++) OUT[i * 3 + k] = R.pos[i * 3 + k] + D[i * 3 + k];
+}
 console.log(`surface: ${drawn} vertices of the underwear drawn onto the model's skin`);
 
 // 5. The colour: the reference's own skin tone (its mean round the region), the model's detail on it (its texel over
@@ -303,7 +314,12 @@ for (let t = 0; t < R.ix.length; t += 3) {
     const low = [0, 1, 2].map((k) => (bw[0] * vLow[ids[0] * 3 + k] + bw[1] * vLow[ids[1] * 3 + k] + bw[2] * vLow[ids[2] * 3 + k]) / sw);
     const o = (y * RW + x) * 3;
     let col;
-    if (DIRECT) col = sampleN(c, baseTris).map((v, k) => Math.max(0, Math.min(255, (v - tN.m[k]) * (tR.s[k] / (tN.s[k] || 1)) + tR.m[k])));
+    // (The model's texel over its own tone there, on ours there: its detail, the nipples, navel and vulva, with the
+    // skin round it in our tone at every point, not one tone for the whole patch, which showed as a patch.)
+    if (DIRECT) {
+      const nc = sampleN(c, baseTris), base = [0, 1, 2].map((k) => (bw[0] * fill[ids[0] * 3 + k] + bw[1] * fill[ids[1] * 3 + k] + bw[2] * fill[ids[2] * 3 + k]) / sw);
+      col = base.map((v, k) => Math.max(0, Math.min(255, v * Math.min(1.6, Math.max(0.45, nc[k] / Math.max(1, low[k]))))));
+    }
     else { const det = nodeCol(c, baseTris, low), base = [0, 1, 2].map((k) => (bw[0] * fill[ids[0] * 3 + k] + bw[1] * fill[ids[1] * 3 + k] + bw[2] * fill[ids[2] * 3 + k]) / sw); col = base.map((v, k) => Math.min(255, v * det[k])); }
     for (let k = 0; k < 3; k++) px[o + k] = Math.round(px[o + k] + (col[k] - px[o + k]) * wt);
     done[y * RW + x] = 1;
