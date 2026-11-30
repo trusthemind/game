@@ -240,13 +240,13 @@ for (let i = 0; i < nR; i++) {
   }
   for (let i = 0; i < nR; i++) if (W[i]) for (let k = 0; k < 3; k++) OUT[i * 3 + k] = R.pos[i * 3 + k] + D[i * 3 + k];
 }
-// (The fabric's ledges at its hems, just outside the region, smoothed away: the surface relaxed, 0 to 4 rings round
-// the region's edge.)
+// (The fabric's ledges at its hems, and the step to the model's surface, smoothed away: the surface relaxed, 8 rings
+// round the region's edge.)
 {
   const near = new Uint8Array(nR);
   for (let i = 0; i < nR; i++) if (W[i] > 0 && W[i] < 1) near[i] = 1;
-  for (let r = 0; r < 4; r++) { const n2 = near.slice(); for (let i = 0; i < nR; i++) if (near[i]) for (const j of adj[i]) n2[j] = 1; near.set(n2); }
-  for (let it = 0; it < 12; it++) {
+  for (let r = 0; r < 8; r++) { const n2 = near.slice(); for (let i = 0; i < nR; i++) if (near[i]) for (const j of adj[i]) n2[j] = 1; near.set(n2); }
+  for (let it = 0; it < 40; it++) {
     const next = Float32Array.from(OUT);
     for (let i = 0; i < nR; i++) { if (!near[i]) continue; const a = [0, 0, 0]; let n = 0; for (const j of adj[i]) { n++; for (let k = 0; k < 3; k++) a[k] += OUT[j * 3 + k]; } if (n) for (let k = 0; k < 3; k++) next[i * 3 + k] = OUT[i * 3 + k] * 0.5 + (a[k] / n) * 0.5; }
     OUT.set(next);
