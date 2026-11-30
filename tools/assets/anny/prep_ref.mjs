@@ -131,6 +131,55 @@ for (const p of root.listMeshes().flatMap((m) => m.listPrimitives())) {
   for (let i = 0; i < n.length; i += 3) { const l = Math.hypot(n[i], n[i + 1], n[i + 2]) || 1; n[i] /= l; n[i + 1] /= l; n[i + 2] /= l; }
   p.setAttribute('NORMAL', doc.createAccessor().setType('VEC3').setArray(n).setBuffer(pos.getBuffer()));
 }
+// The colour map's gutters (black between the uv islands) filled from the islands' edges: sampled at a seam, in the
+// smaller mips the game uses or by a simplified triangle, they came through as black patches on the skin.
+for (const mat of root.listMaterials()) {
+  const tex = mat.getBaseColorTexture();
+  if (!tex) continue;
+  const src = sharp(Buffer.from(tex.getImage())), meta = await src.metadata(), s = Math.min(1, 2048 / Math.max(meta.width, meta.height));
+  const W = Math.round(meta.width * s), H = Math.round(meta.height * s);
+  const px = await src.resize(W, H).removeAlpha().raw().toBuffer(), cov = new Uint8Array(W * H);
+  // Covered texels: the uv triangles rasterised (a texel's margin round them).
+  for (const p of root.listMeshes().flatMap((m) => m.listPrimitives())) {
+    if (p.getMaterial() !== mat) continue;
+    const uv = p.getAttribute('TEXCOORD_0'), ix = p.getIndices().getArray(), q = [0, 0];
+    const T = (i) => (uv.getElement(i, q), [(q[0] - Math.floor(q[0])) * W, (q[1] - Math.floor(q[1])) * H]);
+    for (let t = 0; t < ix.length; t += 3) {
+      const [a, b, c] = [T(ix[t]), T(ix[t + 1]), T(ix[t + 2])];
+      const x0 = Math.max(0, Math.floor(Math.min(a[0], b[0], c[0])) - 1), x1 = Math.min(W - 1, Math.ceil(Math.max(a[0], b[0], c[0])) + 1);
+      const y0 = Math.max(0, Math.floor(Math.min(a[1], b[1], c[1])) - 1), y1 = Math.min(H - 1, Math.ceil(Math.max(a[1], b[1], c[1])) + 1);
+      const d = (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
+      if (Math.abs(d) < 1e-9 || (x1 - x0) * (y1 - y0) > W * H / 4) continue;
+      for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
+        const X = x + 0.5, Y = y + 0.5;
+        const w0 = ((b[0] - X) * (c[1] - Y) - (b[1] - Y) * (c[0] - X)) / d, w1 = ((c[0] - X) * (a[1] - Y) - (c[1] - Y) * (a[0] - X)) / d, w2 = 1 - w0 - w1;
+        const m = 1.5 / Math.sqrt(Math.abs(d)); // (about a texel and a half)
+        if (w0 >= -m && w1 >= -m && w2 >= -m) cov[y * W + x] = 1;
+      }
+    }
+  }
+  // Grown outwards a texel a pass, each new one the mean of its covered neighbours.
+  let front = 0;
+  for (let pass = 0; pass < 64; pass++) {
+    const add = [];
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+      const i = y * W + x;
+      if (cov[i]) continue;
+      let r = 0, g = 0, bl = 0, n = 0;
+      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        const X = x + dx, Y = y + dy;
+        if (X < 0 || Y < 0 || X >= W || Y >= H || !cov[Y * W + X]) continue;
+        const j = (Y * W + X) * 3; r += px[j]; g += px[j + 1]; bl += px[j + 2]; n++;
+      }
+      if (n) add.push(i, r / n, g / n, bl / n);
+    }
+    if (!add.length) break;
+    for (let k = 0; k < add.length; k += 4) { const i = add[k]; px[i * 3] = add[k + 1]; px[i * 3 + 1] = add[k + 2]; px[i * 3 + 2] = add[k + 3]; cov[i] = 1; }
+    front += add.length / 4;
+  }
+  tex.setImage(new Uint8Array(await sharp(px, { raw: { width: W, height: H, channels: 3 } }).png().toBuffer())).setMimeType('image/png');
+  console.log(`${mat.getName()}: ${W}x${H}, gutters filled (${Math.round((100 * front) / (W * H))}% of the map)`);
+}
 await doc.transform(textureCompress({ encoder: sharp, resize: [2048, 2048], targetFormat: 'png' }));
 fs.mkdirSync(out, { recursive: true });
 await io.write(path.join(out, 'replica.glb'), doc);

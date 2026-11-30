@@ -1129,7 +1129,7 @@ const TEX_SKIN_ANNY = { m: new THREE.Color(0x98725e), f: new THREE.Color(0xa37c6
 /** The reference bodies' (human_<sex>_ref.glb; tools/assets/anny/ref_body.mjs prints them). */
 const TEX_SKIN_REF = { m: new THREE.Color(0xa07965), f: new THREE.Color(0xae8571) };
 /** The nude reference bodies' (human_<sex>_nude.glb; the same tool, --nude). */
-const TEX_SKIN_NUDE = { m: new THREE.Color(0xa97960), f: new THREE.Color(0xba9062) };
+const TEX_SKIN_NUDE = { m: new THREE.Color(0xa97960), f: new THREE.Color(0xb78d60) };
 /** The face identities' eyes and brows (faceIdentity.ts); the Anny bodies keep their own (their face morphs mark
  * their materials as identity ones, and the identity atlas is laid out for the MPFB eyes). */
 const idTexMat: typeof identityTexturedMaterial = (kind, sex, mix, src) => (ANNY_SKELETON ? src : identityTexturedMaterial(kind, sex, mix, src));
@@ -1271,6 +1271,9 @@ function humanBodyMaterial(
   // The old bodies come without a roughness map (build.mjs drops it): a flat matte value. The MPFB ones keep
   // their ORM map (roughness 1 scales it as baked) and the sheen of their physical material.
   if (!src.roughnessMap) m.roughness = 0.75;
+  // The nude references (downloaded models) fold a few triangles inside out in the groin, wrists and knees: drawn
+  // both sides, their backs came through as black patches. Their skin is closed, so the front alone.
+  if (src.userData.refBody === 'nude') m.side = THREE.FrontSide;
   const tint = new THREE.Color(a.skin);
   const texSkin = src.userData.refBody === 'nude' ? TEX_SKIN_NUDE[a.sex] : src.userData.refBody ? TEX_SKIN_REF[a.sex] : ANNY_SKELETON ? TEX_SKIN_ANNY[a.sex] : TEX_SKIN;
   tint.r /= texSkin.r;

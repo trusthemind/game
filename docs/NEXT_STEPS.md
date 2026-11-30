@@ -199,7 +199,10 @@ Left:
   (arms down they fold away; landmark shoulders at +-0.205, 1.45). assets.ts NUDE_BODIES lists the sexes that have
   one. Rejected: cdwhite's "Male Nude" (scan texture with holes, black face, hand on the hip), "Male By William"
   (MakeHuman export, barely any genitals), "Basemesh Male Nude" (no texture, origin unknown to its uploader).
-  Open: the bodybuilder's face is photo-textured; check it does not resemble a real person.
+  The nude skin is drawn front side only (character.ts): a few triangles fold inside out (groin, wrists) and their
+  backs showed as black patches; prep_ref fills the colour map's gutters from the islands' edges.
+  Open: the bodybuilder's face is photo-textured; check it does not resemble a real person. The default (ref) men's
+  hands stretch badly when the fingers curl (seen in a close-up, 2026-11-30).
 - The e2e smoke test fails before and after this change: the character editor opens after "Start" and covers
   "Deploy" (Save it first).
 
