@@ -403,6 +403,39 @@ for (let t = 0; t < R.ix.length; t += 3) {
 }
 console.log(`map: ${baked} texels of the underwear taken from the model's skin`);
 
+// The map's gutters (between its uv islands: the old fabric's grey and black there) filled from the islands' edges:
+// the game's smaller mips pulled them in as light lines along the old hems, where the islands meet.
+{
+  const cov = new Uint8Array(RW * RH);
+  for (let t = 0; t < R.ix.length; t += 3) {
+    const T = [0, 1, 2].map((k) => { const i = R.ix[t + k]; return [(R.uv[i * 2] - Math.floor(R.uv[i * 2])) * RW, (R.uv[i * 2 + 1] - Math.floor(R.uv[i * 2 + 1])) * RH]; });
+    if (Math.max(...T.map((q) => q[0])) - Math.min(...T.map((q) => q[0])) > RW / 4) continue;
+    const d = (T[1][0] - T[0][0]) * (T[2][1] - T[0][1]) - (T[1][1] - T[0][1]) * (T[2][0] - T[0][0]);
+    if (Math.abs(d) < 1e-9) continue;
+    const m = 1 / Math.sqrt(Math.abs(d));
+    const x0 = Math.max(0, Math.floor(Math.min(...T.map((q) => q[0])))), x1 = Math.min(RW - 1, Math.ceil(Math.max(...T.map((q) => q[0]))));
+    const y0 = Math.max(0, Math.floor(Math.min(...T.map((q) => q[1])))), y1 = Math.min(RH - 1, Math.ceil(Math.max(...T.map((q) => q[1]))));
+    for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
+      const X = x + 0.5, Y = y + 0.5, w0 = ((T[1][0] - X) * (T[2][1] - Y) - (T[1][1] - Y) * (T[2][0] - X)) / d, w1 = ((T[2][0] - X) * (T[0][1] - Y) - (T[2][1] - Y) * (T[0][0] - X)) / d;
+      if (w0 >= -m && w1 >= -m && 1 - w0 - w1 >= -m) cov[y * RW + x] = 1;
+    }
+  }
+  let filled = 0;
+  for (let pass = 0; pass < 48; pass++) {
+    const add = [];
+    for (let y = 0; y < RH; y++) for (let x = 0; x < RW; x++) {
+      if (cov[y * RW + x]) continue;
+      let r = 0, g = 0, b = 0, n = 0;
+      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const X = x + dx, Y = y + dy; if (X < 0 || Y < 0 || X >= RW || Y >= RH || !cov[Y * RW + X]) continue; const j = (Y * RW + X) * 3; r += px[j]; g += px[j + 1]; b += px[j + 2]; n++; }
+      if (n) add.push(y * RW + x, r / n, g / n, b / n);
+    }
+    if (!add.length) break;
+    for (let k = 0; k < add.length; k += 4) { const i = add[k]; px[i * 3] = add[k + 1]; px[i * 3 + 1] = add[k + 2]; px[i * 3 + 2] = add[k + 3]; cov[i] = 1; }
+    filled += add.length / 4;
+  }
+  console.log(`map: ${filled} gutter texels filled from the islands' edges`);
+}
+
 // 6. A man's penis piece: the model's triangles, their own vertices, their texels packed into a tile under the map.
 const POS = Array.from(OUT), UVS = Array.from(R.uv), IX = Array.from(R.ix);
 let TH = 0, tileBuf = null;
