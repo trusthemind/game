@@ -63,7 +63,8 @@ function CharLabScene() {
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     const scene = new THREE.Scene();
-    scene.background = new THREE.Color(0x1a1d1b);
+    // A neutral grey studio (owner, 2026-11-30: the dark green one hid the figures): skin reads true on it.
+    scene.background = new THREE.Color(0x8c8f93);
     const cam = new THREE.PerspectiveCamera(35, window.innerWidth / window.innerHeight, 0.1, 100);
     const view = new URLSearchParams(location.hash.split('?')[1] ?? '').get('view') ?? 'front';
     if (view === 'top') {
@@ -73,12 +74,20 @@ function CharLabScene() {
       cam.position.set(0, 2.0, 9.5);
       cam.lookAt(0, 1.1, 0);
     }
-    scene.add(new THREE.HemisphereLight(0xd8e4ea, 0x3a3428, 1.2));
-    const sun = new THREE.DirectionalLight(0xfff1d8, 2.4);
-    sun.position.set(3, 8, 6);
+    // Three-point light: a warm key high to the right, a soft fill from the left front (the shadow side not black),
+    // a cool rim from behind (the silhouette off the grey), over a light sky/ground bounce.
+    scene.add(new THREE.HemisphereLight(0xeef2f6, 0x6a6660, 1.5));
+    const sun = new THREE.DirectionalLight(0xfff3e2, 2.6);
+    // (Lower than the game's sun: from overhead the brows shadowed the eyes out.)
+    sun.position.set(3, 5, 7);
     sun.castShadow = true;
     scene.add(sun);
-    const ground = new THREE.Mesh(new THREE.PlaneGeometry(30, 30), new THREE.MeshStandardMaterial({ color: 0x3a3f33 }));
+    const fillL = new THREE.DirectionalLight(0xe8eef8, 1.1);
+    fillL.position.set(-5, 3, 5);
+    const rimL = new THREE.DirectionalLight(0xdfe8ff, 1.3);
+    rimL.position.set(-2, 4, -6);
+    scene.add(fillL, rimL);
+    const ground = new THREE.Mesh(new THREE.PlaneGeometry(30, 30), new THREE.MeshStandardMaterial({ color: 0x7a7d80, roughness: 0.95 }));
     ground.rotation.x = -Math.PI / 2;
     ground.receiveShadow = true;
     scene.add(ground);

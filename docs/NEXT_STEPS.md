@@ -201,6 +201,12 @@ Left:
   (MakeHuman export, barely any genitals), "Basemesh Male Nude" (no texture, origin unknown to its uploader).
   The nude skin is drawn front side only (character.ts): a few triangles fold inside out (groin, wrists) and their
   backs showed as black patches; prep_ref fills the colour map's gutters from the islands' edges.
+  ref_body.mjs makes the face rigid on the head (the lips had taken the tongue's and jaw's weights: the mouth hung
+  open and twisted) and the genitals rigid on the pelvis (between the thighs they ballooned in the stance).
+  The bodybuilder has no eyeballs (The Sims: a separate mesh): tools/assets/anny/paint_eyes.mjs gives the sockets
+  their own uvs on a tile under the map with a painted eye, and raises them to the lids (run after prep_ref, before
+  ref_body). Nora's face is split over many small uv islands (seams on the chin): a limit of the source.
+  CharLab's studio is a grey backdrop with key/fill/rim light (owner asked).
   Open: the bodybuilder's face is photo-textured; check it does not resemble a real person. The default (ref) men's
   hands stretch badly when the fingers curl (seen in a close-up, 2026-11-30).
 - The e2e smoke test fails before and after this change: the character editor opens after "Start" and covers

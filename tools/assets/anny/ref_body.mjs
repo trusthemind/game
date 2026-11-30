@@ -2,7 +2,7 @@
 // and texture of the invented person the Anny body was fitted to (refs/ai/3d, OpenSculptBoy handoff replica.glb),
 // skinned to Anny's rig so it plays the game's clips. Its skin is the reference's as generated, with its underwear
 // (there is no nude version of it).
-//  - the mesh simplified to ~20k triangles, textures 1024 (colour) / 512 (others) WebP;
+//  - the mesh simplified to ~20k triangles, textures 1024 (colour; 2048 with --nude: the face carries a photo) / 512 (others) WebP;
 //  - Anny posed as fitted (the export's `pose` clip) and lined up with it (a translation, refined on the nearest
 //    points: ~7 mm median), each vertex takes the skin weights of the 3 nearest Anny skin vertices (by distance);
 //  - bound to Anny's skeleton in that pose; the bones renamed to the game's (build_human.mjs RENAME).
@@ -32,7 +32,7 @@ const io = new NodeIO().registerExtensions(ALL_EXTENSIONS).registerDependencies(
 // 1. The reference, simplified.
 const ref = await io.read(refPath);
 const tris0 = ref.getRoot().listMeshes()[0].listPrimitives()[0].getIndices().getCount() / 3;
-await ref.transform(weld(), simplify({ simplifier: MeshoptSimplifier, ratio: 20000 / tris0, error: 0.002 }));
+await ref.transform(weld(), simplify({ simplifier: MeshoptSimplifier, ratio: Math.min(1, Number(process.env.REF_TRIS || 20000) / tris0), error: 0.002 }));
 const tris1 = ref.getRoot().listMeshes()[0].listPrimitives()[0].getIndices().getCount() / 3;
 const simplified = Buffer.from(await io.writeBinary(ref));
 
@@ -138,6 +138,35 @@ for (let i = 0; i < tp.count; i++) {
     for (let c = 0; c < 4; c++) { SI[i * 4 + c] = top[c] ? top[c][0] : 0; SW[i * 4 + c] = top[c] ? top[c][1] / s : 0; }
   }
 }
+// The face rigid on the head: the nearest Anny skin round the mouth is weighted to the jaw, the tongue and the
+// lips' bones (the game moves them), and on a reference's lips, which lie a few mm off Anny's, they pulled the
+// mouth open and twisted it (a tongue bone on the lower lip). A reference's face is a painted mask: it doesn't talk.
+// And the genitals rigid on the pelvis: between the thighs they took the legs' weights and ballooned in the stance.
+{
+  const headI = sk.bones.findIndex((b) => /^head$/i.test(b.name));
+  const rootI = sk.bones.findIndex((b) => /^root$/i.test(b.name));
+  const under = (b, a) => { for (let o = b.parent; o; o = o.parent) if (o === a) return true; return false; };
+  const toHead = new Set(sk.bones.map((b, i) => (under(b, sk.bones[headI]) ? i : -1)).filter((i) => i >= 0));
+  const W = (i) => sk.bones[i].getWorldPosition(new THREE.Vector3());
+  const R = W(rootI), legs = sk.bones.filter((b) => /^upperleg01/i.test(b.name)).map((b) => b.getWorldPosition(new THREE.Vector3()));
+  const hipY = (legs[0].y + legs[1].y) / 2;
+  let nf = 0, ng = 0;
+  const ss = (e0, e1, x) => { const t = Math.min(1, Math.max(0, (x - e0) / (e1 - e0))); return t * t * (3 - 2 * t); };
+  for (let i = 0; i < tp.count; i++) {
+    const acc = new Map();
+    let moved = 0;
+    for (let c = 0; c < 4; c++) { let b = SI[i * 4 + c]; const w = SW[i * 4 + c]; if (!w) continue; if (toHead.has(b)) { b = headI; moved = 1; } acc.set(b, (acc.get(b) ?? 0) + w); }
+    // (The genital zone: in front of the crotch, within ~5 cm of the middle, from the hip joints down 25 cm.)
+    const x = tp.getX(i) - R.x, y = tp.getY(i), z = tp.getZ(i) - R.z;
+    const g = (1 - ss(0.035, 0.06, Math.abs(x))) * ss(hipY - 0.27, hipY - 0.23, y) * (1 - ss(hipY - 0.02, hipY + 0.03, y)) * ss(-0.01, 0.02, z);
+    if (g > 0) { for (const [b, w] of acc) acc.set(b, w * (1 - g)); acc.set(rootI, (acc.get(rootI) ?? 0) + g); ng++; }
+    if (!moved && !(g > 0)) continue;
+    nf += moved;
+    const top = [...acc].sort((a, b) => b[1] - a[1]).slice(0, 4), s = top.reduce((a, t) => a + t[1], 0) || 1;
+    for (let c = 0; c < 4; c++) { SI[i * 4 + c] = top[c] ? top[c][0] : 0; SW[i * 4 + c] = top[c] ? top[c][1] / s : 0; }
+  }
+  window.__rigid = \`face \${nf} vertices onto the head, genitals \${ng} onto the pelvis\`;
+}
 geo.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(SI, 4));
 geo.setAttribute('skinWeight', new THREE.Float32BufferAttribute(SW, 4));
 dists.sort((a, b) => a - b);
@@ -182,7 +211,7 @@ sk.calculateInverses();
 mesh.bind(sk, new THREE.Matrix4());
 const glb = await new GLTFExporter().parseAsync(A.scene, { binary: true, animations: [] });
 const b = new Uint8Array(glb); let s = ''; for (let i = 0; i < b.length; i += 0x8000) s += String.fromCharCode(...b.subarray(i, i + 0x8000));
-window.__out = { hadNormals: window.__hadNormals, glb: btoa(s), humanGlb, offset: off.toArray().map((x) => +x.toFixed(4)), median: +(dists[dists.length >> 1] * 1000).toFixed(1), p95: +(dists[Math.floor(dists.length * 0.95)] * 1000).toFixed(1) };
+window.__out = { hadNormals: window.__hadNormals, rigid: window.__rigid, glb: btoa(s), humanGlb, offset: off.toArray().map((x) => +x.toFixed(4)), median: +(dists[dists.length >> 1] * 1000).toFixed(1), p95: +(dists[Math.floor(dists.length * 0.95)] * 1000).toFixed(1) };
 </script>`;
 const server = http.createServer((req, res) => {
   const url = decodeURIComponent(req.url.split('?')[0]);
@@ -200,6 +229,7 @@ await tab.goto(`http://127.0.0.1:${server.address().port}/`);
 await tab.waitForFunction(() => window.__out, null, { timeout: 600000, polling: 1000 });
 const out = await tab.evaluate(() => window.__out);
 if (!out.hadNormals) console.log("(the reference had no normals: smooth ones computed)");
+console.log(out.rigid);
 await browser.close();
 server.close();
 
@@ -213,7 +243,7 @@ await doc.transform(
   prune(),
   dedup(),
   textureCompress({ encoder: sharp, targetFormat: 'webp', slots: /^(normalTexture|metallicRoughnessTexture|occlusionTexture)$/, resize: [512, 512], quality: 85 }),
-  textureCompress({ encoder: sharp, targetFormat: 'webp', resize: [1024, 1024], quality: 82 }),
+  textureCompress({ encoder: sharp, targetFormat: 'webp', resize: NUDE ? [2048, 2048] : [1024, 1024], quality: 82 }),
   quantize(),
   meshopt({ encoder: MeshoptEncoder }),
 );
@@ -239,7 +269,7 @@ if (humanPath) {
     prune(),
     dedup(),
     textureCompress({ encoder: sharp, targetFormat: 'webp', slots: /^(normalTexture|metallicRoughnessTexture|occlusionTexture)$/, resize: [512, 512], quality: 85 }),
-    textureCompress({ encoder: sharp, targetFormat: 'webp', resize: [1024, 1024], quality: 82 }),
+    textureCompress({ encoder: sharp, targetFormat: 'webp', resize: NUDE ? [2048, 2048] : [1024, 1024], quality: 82 }),
     quantize(),
     meshopt({ encoder: MeshoptEncoder }),
   );
