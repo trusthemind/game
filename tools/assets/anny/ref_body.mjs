@@ -174,7 +174,7 @@ for (let i = 0; i < tp.count; i++) {
 // A nude body made from a default one (anatomy_swap.mjs): the trunk's weights evened over 3 cm, between the hips and
 // the shoulders: the skin drawn onto the model's under the old underwear took nearer Anny weights of other bones
 // (the breasts') than the skin round it, and a crease showed along the old hems once posed.
-if (NUDE && process.env.EVEN_TRUNK !== '0') {
+if (${NUDE && process.env.EVEN_TRUNK !== '0'}) {
   const hip = sk.bones.filter((b) => /^upperleg01/i.test(b.name)).map((b) => b.getWorldPosition(new THREE.Vector3()).y);
   const sh = sk.bones.filter((b) => /^(upperarm01|shoulder01)/i.test(b.name)).map((b) => b.getWorldPosition(new THREE.Vector3()).y);
   // (From just over the hip joints: the genitals under them stay rigid on the pelvis.)
