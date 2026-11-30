@@ -236,6 +236,20 @@ for (let i = 0; i < nR; i++) {
   }
 }
 const vLow = Float32Array.from(vCol);
+// DIRECT (a model with a whole, good map: Gloria): its own texels, their mean and spread per channel brought to the
+// reference's skin's (both measured on the ring of skin round the underwear, the same places).
+const DIRECT = process.env.DETAIL !== '1';
+const stats = (L) => { const m = [0, 0, 0], q = [0, 0, 0]; for (const c of L) for (let k = 0; k < 3; k++) (m[k] += c[k]), (q[k] += c[k] * c[k]); const n = L.length || 1; return { m: m.map((v) => v / n), s: q.map((v, k) => Math.sqrt(Math.max(0, v / n - (m[k] / n) ** 2))) }; };
+const rs = [], ns = [];
+for (const i of tgt) {
+  const rc = texel(R.img.data, RW, RH, R.uv[i * 2], R.uv[i * 2 + 1]), c = closest(NP, baseTris, gBase, [R.pos[i * 3], R.pos[i * 3 + 1], R.pos[i * 3 + 2]], 2);
+  if (!c || c.d > 0.015) continue;
+  const nc = sampleN(c, baseTris);
+  if (!(rc[0] > rc[1] && rc[1] > rc[2] && nc[0] > nc[1] && nc[1] > nc[2])) continue;
+  rs.push(rc); ns.push(nc);
+}
+const tR = stats(rs), tN = stats(ns);
+if (DIRECT) console.log(`tone: the model's map, mean and spread to the reference's skin (${rs.length} pairs): ${tN.m.map((v) => v.toFixed(0))} -> ${tR.m.map((v) => v.toFixed(0))}`);
 for (let it = 0; it < 25; it++) {
   const next = Float32Array.from(vLow);
   for (let i = 0; i < nR; i++) { if (!W[i]) continue; let n = 1; const a = [vLow[i * 3], vLow[i * 3 + 1], vLow[i * 3 + 2]]; for (const j of adj[i]) if (W[j]) { n++; for (let k = 0; k < 3; k++) a[k] += vLow[j * 3 + k]; } for (let k = 0; k < 3; k++) next[i * 3 + k] = a[k] / n; }
@@ -267,13 +281,17 @@ for (let t = 0; t < R.ix.length; t += 3) {
     const X = x + 0.5, Y = y + 0.5, w0 = ((T[1][0] - X) * (T[2][1] - Y) - (T[1][1] - Y) * (T[2][0] - X)) / d, w1 = ((T[2][0] - X) * (T[0][1] - Y) - (T[2][1] - Y) * (T[0][0] - X)) / d, w2 = 1 - w0 - w1;
     if (w0 < -m || w1 < -m || w2 < -m) continue;
     const bw = [w0, w1, w2].map((w) => Math.max(0, w)), sw = bw[0] + bw[1] + bw[2] || 1;
-    const p = [0, 1, 2].map((k) => (bw[0] * OUT[ids[0] * 3 + k] + bw[1] * OUT[ids[1] * 3 + k] + bw[2] * OUT[ids[2] * 3 + k]) / sw), wt = (bw[0] * W[ids[0]] + bw[1] * W[ids[1]] + bw[2] * W[ids[2]]) / sw;
+    // (A texel of the fabric's own grey, there, all the way: its hem's grey half kept drew light lines round it.)
+    const p = [0, 1, 2].map((k) => (bw[0] * OUT[ids[0] * 3 + k] + bw[1] * OUT[ids[1] * 3 + k] + bw[2] * OUT[ids[2] * 3 + k]) / sw), wt = grey([R.img.data[(y * RW + x) * 3], R.img.data[(y * RW + x) * 3 + 1], R.img.data[(y * RW + x) * 3 + 2]]) ? 1 : (bw[0] * W[ids[0]] + bw[1] * W[ids[1]] + bw[2] * W[ids[2]]) / sw;
     if (wt <= 0) continue;
     const c = closest(NP, baseTris, gBase, p, 3);
     if (!c) continue;
     const low = [0, 1, 2].map((k) => (bw[0] * vLow[ids[0] * 3 + k] + bw[1] * vLow[ids[1] * 3 + k] + bw[2] * vLow[ids[2] * 3 + k]) / sw);
-    const det = nodeCol(c, baseTris, low), base = [0, 1, 2].map((k) => (bw[0] * fill[ids[0] * 3 + k] + bw[1] * fill[ids[1] * 3 + k] + bw[2] * fill[ids[2] * 3 + k]) / sw), o = (y * RW + x) * 3;
-    for (let k = 0; k < 3; k++) px[o + k] = Math.round(px[o + k] + (Math.min(255, base[k] * det[k]) - px[o + k]) * wt);
+    const o = (y * RW + x) * 3;
+    let col;
+    if (DIRECT) col = sampleN(c, baseTris).map((v, k) => Math.max(0, Math.min(255, (v - tN.m[k]) * (tR.s[k] / (tN.s[k] || 1)) + tR.m[k])));
+    else { const det = nodeCol(c, baseTris, low), base = [0, 1, 2].map((k) => (bw[0] * fill[ids[0] * 3 + k] + bw[1] * fill[ids[1] * 3 + k] + bw[2] * fill[ids[2] * 3 + k]) / sw); col = base.map((v, k) => Math.min(255, v * det[k])); }
+    for (let k = 0; k < 3; k++) px[o + k] = Math.round(px[o + k] + (col[k] - px[o + k]) * wt);
     done[y * RW + x] = 1;
     baked++;
   }
