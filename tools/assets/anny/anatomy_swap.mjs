@@ -270,7 +270,7 @@ for (let i = 0; i < nR; i++) {
 {
   const flip = new Uint8Array(nR);
   const fn = (P, t) => { const [a, b, c] = [R.ix[t] * 3, R.ix[t + 1] * 3, R.ix[t + 2] * 3]; const u = [P[b] - P[a], P[b + 1] - P[a + 1], P[b + 2] - P[a + 2]], v = [P[c] - P[a], P[c + 1] - P[a + 1], P[c + 2] - P[a + 2]]; return [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]]; };
-  for (let pass = 0; pass < 8; pass++) {
+  for (let pass = 0; pass < 3; pass++) {
     let nf = 0;
     for (let t = 0; t < R.ix.length; t += 3) {
       if (![0, 1, 2].some((k) => W[R.ix[t + k]])) continue;
@@ -321,11 +321,13 @@ for (let i = 0; i < nR; i++) {
   fill.set(a, i * 3);
 }
 {
-  // (Seeded with the region's ring mean, then relaxed.)
-  for (let i = 0; i < nR; i++) if (W[i] >= 1) fill.set(skin, i * 3);
+  // (Seeded with the region's ring mean, then relaxed. Held only where outside and skin-coloured: the fabric's grey
+  // just past the region (its shadowed hem) spread into the fill as light patches on the thighs.)
+  const held = new Uint8Array(nR);
+  for (let i = 0; i < nR; i++) { const c = [fill[i * 3], fill[i * 3 + 1], fill[i * 3 + 2]]; held[i] = W[i] < 1 && c[0] > c[1] && c[1] > c[2] && !grey(c) && (c[0] - c[2]) / Math.max(1, c[0]) > 0.18 ? 1 : 0; if (!held[i]) fill.set(skin, i * 3); }
   for (let it = 0; it < 400; it++) {
     for (let i = 0; i < nR; i++) {
-      if (W[i] < 1) continue;
+      if (held[i]) continue;
       const a = [0, 0, 0];
       let n = 0;
       for (const j of adj[i]) { for (let k = 0; k < 3; k++) a[k] += fill[j * 3 + k]; n++; }
