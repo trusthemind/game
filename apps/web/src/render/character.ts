@@ -2687,7 +2687,18 @@ export class CharacterView {
   /** Between the eyes, at their front, at rest in the model's space (the face's landmark for bodyShape.ts). */
   private eyeMark(): THREE.Vector3 | null {
     const eyes = this.human?.eyes;
-    if (!eyes?.isSkinnedMesh) return null;
+    if (!eyes?.isSkinnedMesh) {
+      // A reference body (tools/assets/anny/ref_body.mjs) has no eyeballs: its eyes' mark comes with it, taken from
+      // the fit's eye landmarks (in the head bone's frame; called at rest: taken to the model's space), so the face
+      // sliders shape it too.
+      const body = this.human?.body, m = body?.userData.eyeHead as number[] | undefined;
+      const head = m && body!.skeleton.bones.find((b) => b.name === 'Head');
+      if (!m || !head) return null;
+      this.model.updateMatrixWorld(true);
+      const toModel = new THREE.Matrix4().copy(this.model.matrixWorld).invert().multiply(head.matrixWorld);
+      this.eyeDims = { x: (body!.userData.eyeDx as number) ?? 0.032 };
+      return new THREE.Vector3(m[0], m[1], m[2]).applyMatrix4(toModel);
+    }
     const pts = restPoints(eyes, this.model, 3);
     if (!pts.length) return null;
     const sum = new THREE.Vector3();

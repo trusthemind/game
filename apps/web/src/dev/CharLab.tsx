@@ -283,6 +283,8 @@ function CharLabScene() {
           ...base, sex, hair: (q.get('hair') ?? (sex === 'f' ? 'ponytail' : 'messy')) as never, hat: null, clothed: true, shape,
           ...(fid !== null ? { faceId: fid ? [{ id: fid, w: 1 }] : undefined } : {}),
           ...(q.get('beard') ? { beard: q.get('beard')! } : {}),
+          // `&fshape=hawk` a face preset (Customize → Face → Overall; `&face=` is the facing)
+          ...(q.get('fshape') && FACE_PRESETS[q.get('fshape')!] ? { face: FACE_PRESETS[q.get('fshape')!]! } : {}),
           // `&skin=0xf0c8a0` another skin tone
           ...(q.get('skin') ? { skin: Number(q.get('skin')) } : {}),
           // `&hc=0xd9ccb0` hair colour

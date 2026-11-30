@@ -1,6 +1,7 @@
 // A downloaded body (Sketchfab glTF, tools/assets/sketchfab.mjs) as an OpenSculptBoy fit reference: an handoff
 // folder (replica.glb + appearance.json) for `opensculptboy fit`, then ref_body.mjs. Its transforms baked in, its
-// primitives of one material joined, simplified to ~60k triangles, stood on the ground facing +Z (Y up), in metres
+// primitives of one material joined, simplified to ~200k triangles (ref_body.mjs takes them down to the game's budget:
+// simplified here further, its faces came out faceted), stood on the ground facing +Z (Y up), in metres
 // (a figure over 3 units tall is taken as centimetres), its textures at most 2048.
 //
 //   node tools/assets/anny/prep_ref.mjs <scene.gltf> <out handoff dir> [height in metres] [turn about Y, degrees]
@@ -101,10 +102,34 @@ await doc.transform(dedup(), join({ keepNamed: false }), weld(), prune());
     console.log(`atlas ${W}x${H} from ${tiles.length} materials`);
   }
 }
+// Smooth normals, the source's own replaced (the game's hair and fit code read them; some sources have none, and
+// a Tripo-style one splits them along its uv seams: the light broke into patches over the face). On the full mesh,
+// before the simplification, so the seams it lets drift apart keep one normal across.
+for (const p of root.listMeshes().flatMap((m) => m.listPrimitives())) {
+  const pos = p.getAttribute('POSITION'), idx = p.getIndices().getArray(), n = new Float32Array(pos.getCount() * 3), a = [0, 0, 0], b = [0, 0, 0], c = [0, 0, 0];
+  for (let t = 0; t < idx.length; t += 3) {
+    pos.getElement(idx[t], a); pos.getElement(idx[t + 1], b); pos.getElement(idx[t + 2], c);
+    const ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2], vx = c[0] - a[0], vy = c[1] - a[1], vz = c[2] - a[2];
+    const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
+    for (const k of [idx[t], idx[t + 1], idx[t + 2]]) (n[k * 3] += nx), (n[k * 3 + 1] += ny), (n[k * 3 + 2] += nz);
+  }
+  // One normal per position: the uv seams split the vertices, and each side summed only its own faces, so the light
+  // broke along every seam (on a Tripo-style atlas of small islands: patches over the face).
+  const byPos = new Map(), q = [0, 0, 0];
+  for (let i = 0; i < pos.getCount(); i++) { pos.getElement(i, q); const k = q.map((x) => Math.round(x * 1e5)).join(','); (byPos.get(k) ?? byPos.set(k, []).get(k)).push(i); }
+  for (const g of byPos.values()) {
+    if (g.length < 2) continue;
+    let x = 0, y = 0, z = 0;
+    for (const i of g) (x += n[i * 3]), (y += n[i * 3 + 1]), (z += n[i * 3 + 2]);
+    for (const i of g) (n[i * 3] = x), (n[i * 3 + 1] = y), (n[i * 3 + 2] = z);
+  }
+  for (let i = 0; i < n.length; i += 3) { const l = Math.hypot(n[i], n[i + 1], n[i + 2]) || 1; n[i] /= l; n[i + 1] /= l; n[i + 2] /= l; }
+  p.setAttribute('NORMAL', doc.createAccessor().setType('VEC3').setArray(n).setBuffer(pos.getBuffer()));
+}
 const prims = root.listMeshes().flatMap((m) => m.listPrimitives());
 let tris = 0;
 for (const p of prims) tris += p.getIndices().getCount() / 3;
-await doc.transform(simplify({ simplifier: MeshoptSimplifier, ratio: Math.min(1, 60000 / tris), error: 0.02 }), prune());
+await doc.transform(simplify({ simplifier: MeshoptSimplifier, ratio: Math.min(1, Number(process.env.TRIS || 200000) / tris), error: Number(process.env.ERR || 0.002) }), prune());
 // Ground, centre, metres.
 const scene = root.listScenes()[0];
 const b = getBounds(scene);
@@ -117,19 +142,6 @@ for (const p of root.listMeshes().flatMap((m) => m.listPrimitives())) {
   for (let i = 0; i < pos.getCount(); i++) { pos.getElement(i, e); const x = (e[0] - cx) * k, z = (e[2] - cz) * k; pos.setElement(i, [x * ct + z * st, (e[1] - b.min[1]) * k, -x * st + z * ct]); }
   const nor = p.getAttribute('NORMAL');
   if (nor && turn) for (let i = 0; i < nor.getCount(); i++) { nor.getElement(i, e); nor.setElement(i, [e[0] * ct + e[2] * st, e[1], -e[0] * st + e[2] * ct]); }
-}
-// (Smooth normals where the source had none, on the welded mesh: the game's hair and fit code read them.)
-for (const p of root.listMeshes().flatMap((m) => m.listPrimitives())) {
-  if (p.getAttribute('NORMAL')) continue;
-  const pos = p.getAttribute('POSITION'), idx = p.getIndices().getArray(), n = new Float32Array(pos.getCount() * 3), a = [0, 0, 0], b = [0, 0, 0], c = [0, 0, 0];
-  for (let t = 0; t < idx.length; t += 3) {
-    pos.getElement(idx[t], a); pos.getElement(idx[t + 1], b); pos.getElement(idx[t + 2], c);
-    const ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2], vx = c[0] - a[0], vy = c[1] - a[1], vz = c[2] - a[2];
-    const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
-    for (const k of [idx[t], idx[t + 1], idx[t + 2]]) (n[k * 3] += nx), (n[k * 3 + 1] += ny), (n[k * 3 + 2] += nz);
-  }
-  for (let i = 0; i < n.length; i += 3) { const l = Math.hypot(n[i], n[i + 1], n[i + 2]) || 1; n[i] /= l; n[i + 1] /= l; n[i + 2] /= l; }
-  p.setAttribute('NORMAL', doc.createAccessor().setType('VEC3').setArray(n).setBuffer(pos.getBuffer()));
 }
 // The colour map's gutters (black between the uv islands) filled from the islands' edges: sampled at a seam, in the
 // smaller mips the game uses or by a simplified triangle, they came through as black patches on the skin.

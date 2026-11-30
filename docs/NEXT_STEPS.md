@@ -205,8 +205,14 @@ Left:
   open and twisted) and the genitals rigid on the pelvis (between the thighs they ballooned in the stance).
   The bodybuilder has no eyeballs (The Sims: a separate mesh): tools/assets/anny/paint_eyes.mjs gives the sockets
   their own uvs on a tile under the map with a painted eye, and raises them to the lids (run after prep_ref, before
-  ref_body). Nora's face is split over many small uv islands (seams on the chin): a limit of the source.
+  ref_body).
   CharLab's studio is a grey backdrop with key/fill/rim light (owner asked).
+  The face presets and sliders (Customize → Face) shape the nude references too: bodyShape.ts shapes the head round
+  the point between the eyes, taken from the eyeball meshes, which a reference hasn't; ref_body.mjs stores it from
+  the eye landmarks (body extras eyeHead, in the head bone's frame; eyeDx) and CharacterView.eyeMark reads it.
+  Before, all 25 presets gave the same face. CharLab `&fshape=<preset>` (`&face=` is the facing).
+  prep_ref.mjs now simplifies to ~200k (error 0.002) and recomputes smooth normals on the full mesh first: at 60k
+  (error 0.02) Nora's face came out faceted and her source normals split at the uv seams (patches on the chin).
   Open: the bodybuilder's face is photo-textured; check it does not resemble a real person. The default (ref) men's
   hands stretch badly when the fingers curl (seen in a close-up, 2026-11-30).
 - The e2e smoke test fails before and after this change: the character editor opens after "Start" and covers

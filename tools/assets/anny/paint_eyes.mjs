@@ -78,7 +78,7 @@ for (const e of eyes) {
       const k = (0.7 + 0.4 * rr) * fib * (1 - 0.5 * ss(0.82, 1, rr));
       col = iris.map((c) => c * k);
       col = col.map((c) => c + (14 - c) * ss(0.4, 0.32, rr));
-    } else col = [204, 196, 186];
+    } else col = [184, 176, 166];
     // The lids' shadow, deepest under the upper lid; the corners darker.
     const sh = 1 - 0.35 * ss(0.4, 1, r2) - (v > 0 ? 0.12 * ss(0.2, 0.9, v) : 0) - 0.12 * ss(0.6, 1, Math.abs(u));
     col = col.map((c) => c * sh);
@@ -106,8 +106,8 @@ for (const e of eyes) {
 let n = n0, lifted = 0;
 for (const [t, e] of sock) for (let k = 0; k < 3; k++) {
   const i = ix[t + k], q = P(i), [u, v] = almond(e, q), r2 = Math.min(1, u * u + v * v);
-  // (An eyeball 1.5 mm proud of the lids' mean at the middle, falling to the lids at the rim: the rim doesn't move.)
-  const target = lid[e.s] + 0.0015 - 0.0035 * r2, f = Math.sqrt(1 - r2);
+  // (An eyeball 3.5 mm proud of the lids' mean at the middle (less, under the brow it hid), falling to the lids at the rim.)
+  const target = lid[e.s] + 0.0035 - 0.004 * r2, f = Math.sqrt(1 - r2);
   if (target > q[2]) (q[2] += (target - q[2]) * f), lifted++;
   POS.push(q[0], q[1], q[2]);
   if (NOR) NOR.push(NOR[i * 3], NOR[i * 3 + 1], NOR[i * 3 + 2]);

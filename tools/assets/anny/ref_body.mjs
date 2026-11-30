@@ -42,6 +42,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
 const L = new GLTFLoader();
+const LM = await fetch('/lm.json').then((r) => (r.ok ? r.json() : null)).then((j) => j?.landmarks ?? null);
 const [A, T] = await Promise.all([L.loadAsync('/anny.glb'), L.loadAsync('/ref.glb')]);
 const clip = A.animations.find((c) => c.name === 'pose');
 const restTRS = []; A.scene.traverse((o) => { if (o.isBone) restTRS.push([o, o.quaternion.clone(), o.position.clone()]); });
@@ -183,10 +184,24 @@ const humanGlb = await (async () => {
     v.fromBufferAttribute(rp, i).applyMatrix4(Mi); rp.setXYZ(i, v.x, v.y, v.z);
     if (rn) { v.fromBufferAttribute(rn, i).transformDirection(Mi); rn.setXYZ(i, v.x, v.y, v.z); }
   }
+  // The eyes' mark for the game's face shapes (bodyShape.ts: they shape the head round the point between the
+  // eyes, which the game takes from the eyeball meshes; a reference has none): from the handoff's eye landmarks, at
+  // the eyes' front, in the head bone's frame (the face is rigid on it; the game takes it to the model's space).
+  let eyeMark = null;
+  if (LM) {
+    const toHead = new THREE.Matrix4().copy(sk.bones.find((b) => /^head$/i.test(b.name)).matrixWorld).invert();
+    const eye = (sd) => { const a = LM['eye_inner_' + sd], b = LM['eye_outer_' + sd]; return new THREE.Vector3((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, Math.max(a[2], b[2]) + 0.004).add(off); };
+    const l = eye('l'), r = eye('r'), c = l.clone().add(r).multiplyScalar(0.5);
+    c.z = Math.max(l.z, r.z);
+    eyeMark = { eyeHead: c.applyMatrix4(toHead).toArray().map((x) => +x.toFixed(4)), eyeDx: +(l.distanceTo(r) / 2).toFixed(4) };
+    window.__eyes = 'eyes in the head bone ' + eyeMark.eyeHead.join(',') + ', half spacing ' + eyeMark.eyeDx;
+  }
   for (const [bone, q, pp] of restTRS) (bone.quaternion.copy(q), bone.position.copy(pp));
   A.scene.updateMatrixWorld(true);
   const hm = new THREE.SkinnedMesh(rest, tm.material);
   hm.name = 'body';
+  if (eyeMark) Object.assign(hm.userData, eyeMark);
+
   hm.material.name = 'skin';
   const meshes0 = []; A.scene.traverse((o) => { if (o.isMesh) meshes0.push(o); });
   for (const m of meshes0) m.parent.remove(m);
@@ -211,11 +226,13 @@ sk.calculateInverses();
 mesh.bind(sk, new THREE.Matrix4());
 const glb = await new GLTFExporter().parseAsync(A.scene, { binary: true, animations: [] });
 const b = new Uint8Array(glb); let s = ''; for (let i = 0; i < b.length; i += 0x8000) s += String.fromCharCode(...b.subarray(i, i + 0x8000));
-window.__out = { hadNormals: window.__hadNormals, rigid: window.__rigid, glb: btoa(s), humanGlb, offset: off.toArray().map((x) => +x.toFixed(4)), median: +(dists[dists.length >> 1] * 1000).toFixed(1), p95: +(dists[Math.floor(dists.length * 0.95)] * 1000).toFixed(1) };
+window.__out = { hadNormals: window.__hadNormals, rigid: window.__rigid, eyes: window.__eyes, glb: btoa(s), humanGlb, offset: off.toArray().map((x) => +x.toFixed(4)), median: +(dists[dists.length >> 1] * 1000).toFixed(1), p95: +(dists[Math.floor(dists.length * 0.95)] * 1000).toFixed(1) };
 </script>`;
 const server = http.createServer((req, res) => {
   const url = decodeURIComponent(req.url.split('?')[0]);
   if (url === '/') return res.writeHead(200, { 'content-type': 'text/html' }).end(page);
+  // (The handoff's landmarks, beside its replica.glb: the eyes' mark for the game's face shapes.)
+  if (url === '/lm.json') { const f = path.join(path.dirname(refPath), 'appearance.json'); return fs.existsSync(f) ? res.writeHead(200, { 'content-type': 'application/json' }).end(fs.readFileSync(f)) : res.writeHead(404).end(); }
   if (url === '/ref.glb') return res.writeHead(200, { 'content-type': 'application/octet-stream' }).end(simplified);
   const f = url === '/anny.glb' ? annyPath : url.startsWith('/three/') ? path.join(repo, 'node_modules/three', url.slice(7)) : null;
   if (!f || !fs.existsSync(f)) return res.writeHead(404).end();
@@ -230,6 +247,7 @@ await tab.waitForFunction(() => window.__out, null, { timeout: 600000, polling: 
 const out = await tab.evaluate(() => window.__out);
 if (!out.hadNormals) console.log("(the reference had no normals: smooth ones computed)");
 console.log(out.rigid);
+if (out.eyes) console.log(out.eyes);
 await browser.close();
 server.close();
 
