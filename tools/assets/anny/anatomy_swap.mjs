@@ -270,14 +270,15 @@ for (let i = 0; i < nR; i++) {
 {
   const flip = new Uint8Array(nR);
   const fn = (P, t) => { const [a, b, c] = [R.ix[t] * 3, R.ix[t + 1] * 3, R.ix[t + 2] * 3]; const u = [P[b] - P[a], P[b + 1] - P[a + 1], P[b + 2] - P[a + 2]], v = [P[c] - P[a], P[c + 1] - P[a + 1], P[c + 2] - P[a + 2]]; return [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]]; };
-  for (let pass = 0; pass < 3; pass++) {
+  for (let pass = 0; pass < 8; pass++) {
     let nf = 0;
     for (let t = 0; t < R.ix.length; t += 3) {
       if (![0, 1, 2].some((k) => W[R.ix[t + k]])) continue;
       const a = fn(R.pos, t), b = fn(OUT, t);
       if (a[0] * b[0] + a[1] * b[1] + a[2] * b[2] < 0) { nf++; for (let k = 0; k < 3; k++) { flip[R.ix[t + k]] = 1; for (const j of adj[R.ix[t + k]]) flip[j] = 1; } }
     }
-    if (pass === 0) console.log(`surface: ${nf} triangles turned over, smoothed out`);
+    console.log(`surface: pass ${pass}, ${nf} triangles turned over, smoothed out`);
+    if (!nf) break;
     for (let it = 0; it < 30; it++) {
       const next = Float32Array.from(OUT);
       for (let i = 0; i < nR; i++) {
@@ -285,7 +286,7 @@ for (let i = 0; i < nR; i++) {
         if (nearNipple([OUT[i * 3], OUT[i * 3 + 1], OUT[i * 3 + 2]], 0.03)) continue;
         const a = [0, 0, 0]; let n = 0;
         for (const j of adj[i]) { n++; for (let k = 0; k < 3; k++) a[k] += OUT[j * 3 + k]; }
-        const lam = flip[i] ? 0.7 : 0.35;
+        const lam = flip[i] ? 0.8 : 0.35;
         if (n) for (let k = 0; k < 3; k++) next[i * 3 + k] = OUT[i * 3 + k] * (1 - lam) + (a[k] / n) * lam;
       }
       OUT.set(next);
@@ -381,14 +382,16 @@ for (let t = 0; t < R.ix.length; t += 3) {
     // (A texel of the fabric's own grey, there, all the way: its hem's grey half kept drew light lines round it.)
     const p = [0, 1, 2].map((k) => (bw[0] * OUT[ids[0] * 3 + k] + bw[1] * OUT[ids[1] * 3 + k] + bw[2] * OUT[ids[2] * 3 + k]) / sw), wt = grey([R.img.data[(y * RW + x) * 3], R.img.data[(y * RW + x) * 3 + 1], R.img.data[(y * RW + x) * 3 + 2]]) ? 1 : (bw[0] * W[ids[0]] + bw[1] * W[ids[1]] + bw[2] * W[ids[2]]) / sw;
     if (wt <= 0) continue;
+    // (No model point near (her hands lie on her thighs, left out): our skin all the same; skipped, the fabric's grey
+    // stayed and the game tinted it a light patch.)
     const c = closest(NP, baseTris, gBase, p, 3);
-    if (!c) continue;
     const low = [0, 1, 2].map((k) => (bw[0] * vLow[ids[0] * 3 + k] + bw[1] * vLow[ids[1] * 3 + k] + bw[2] * vLow[ids[2] * 3 + k]) / sw);
     const o = (y * RW + x) * 3;
     let col;
     // (The model's texel over its own tone there, on ours there: its detail, the nipples, navel and vulva, with the
     // skin round it in our tone at every point, not one tone for the whole patch, which showed as a patch.)
-    if (DIRECT) {
+    if (DIRECT && !c) col = [0, 1, 2].map((k) => (bw[0] * fill[ids[0] * 3 + k] + bw[1] * fill[ids[1] * 3 + k] + bw[2] * fill[ids[2] * 3 + k]) / sw);
+    else if (DIRECT) {
       // (A texel of the model's hair painted over its skin (her locks on her chest, blue over red under 0.55): our skin.)
       let nc = sampleN(c, baseTris);
       if (nc[2] / Math.max(1, nc[0]) < 0.55 || nc[0] > 235) nc = low.slice();
