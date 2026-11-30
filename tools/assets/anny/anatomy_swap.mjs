@@ -387,7 +387,10 @@ for (let t = 0; t < R.ix.length; t += 3) {
     // (The model's texel over its own tone there, on ours there: its detail, the nipples, navel and vulva, with the
     // skin round it in our tone at every point, not one tone for the whole patch, which showed as a patch.)
     if (DIRECT) {
-      const nc = sampleN(c, baseTris), base = [0, 1, 2].map((k) => (bw[0] * fill[ids[0] * 3 + k] + bw[1] * fill[ids[1] * 3 + k] + bw[2] * fill[ids[2] * 3 + k]) / sw);
+      // (A texel of the model's hair painted over its skin (her locks on her chest, blue over red under 0.55): our skin.)
+      let nc = sampleN(c, baseTris);
+      if (nc[2] / Math.max(1, nc[0]) < 0.55 || nc[0] > 235) nc = low.slice();
+      const base = [0, 1, 2].map((k) => (bw[0] * fill[ids[0] * 3 + k] + bw[1] * fill[ids[1] * 3 + k] + bw[2] * fill[ids[2] * 3 + k]) / sw);
       // (Its mottling at 60%, the skin even like the rest of ours; full round the nipples and over the vulva.)
       const strong = nearNipple(p, 0.045) || (Math.abs(p[0]) < 0.06 && p[1] < hipY - 0.03 && p[1] > hipY - 0.3), kD = strong ? 1 : 0.6;
       col = base.map((v, k) => Math.max(0, Math.min(255, v * (1 + (Math.min(1.6, Math.max(0.45, nc[k] / Math.max(1, low[k]))) - 1) * kD))));
