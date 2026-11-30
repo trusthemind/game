@@ -182,6 +182,17 @@ const hipY = (() => {
   const pants = gap > 0.05 ? ys.slice(0, gi) : ys;
   return pants[Math.floor(pants.length * 0.85)];
 })();
+// A woman's nipples on the placed model: on each side the breast's most forward point.
+const nipples = [];
+if (sex === 'f') {
+  for (const side of [-1, 1]) {
+    let best = -1, bz = -Infinity;
+    for (let i = 0; i < nN; i++) { const x = NP[i * 3] * side, y = NP[i * 3 + 1], z = NP[i * 3 + 2]; if (x > 0.03 && x < 0.16 && y > hipY + 0.12 && y < hipY + 0.42 && z > bz) (bz = z), (best = i); }
+    if (best >= 0) nipples.push([NP[best * 3], NP[best * 3 + 1], NP[best * 3 + 2]]);
+  }
+  console.log(`nipples: ${nipples.map((p) => p.map((v) => v.toFixed(3)).join(',')).join(' / ')}`);
+}
+const nearNipple = (p, r) => nipples.some((q) => Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]) < r);
 const isGenital = (P, i) => { const x = P[i * 3], y = P[i * 3 + 1], z = P[i * 3 + 2]; return Math.abs(x) < 0.06 && y < hipY - 0.03 && y > hipY - 0.32 && z > 0.02; };
 let gTris = [], baseTris = nTris;
 if (sex === 'm') {
@@ -250,6 +261,33 @@ for (let i = 0; i < nR; i++) {
     const next = Float32Array.from(OUT);
     for (let i = 0; i < nR; i++) { if (!near[i]) continue; const a = [0, 0, 0]; let n = 0; for (const j of adj[i]) { n++; for (let k = 0; k < 3; k++) a[k] += OUT[j * 3 + k]; } if (n) for (let k = 0; k < 3; k++) next[i * 3 + k] = OUT[i * 3 + k] * 0.5 + (a[k] / n) * 0.5; }
     OUT.set(next);
+  }
+}
+// The region relaxed a little all over (the drawn skin's small lumps, the belly's waves), and hard where a triangle
+// came out turned over (the hem's modelled fringe, folded: light specks in the game).
+{
+  const flip = new Uint8Array(nR);
+  const fn = (P, t) => { const [a, b, c] = [R.ix[t] * 3, R.ix[t + 1] * 3, R.ix[t + 2] * 3]; const u = [P[b] - P[a], P[b + 1] - P[a + 1], P[b + 2] - P[a + 2]], v = [P[c] - P[a], P[c + 1] - P[a + 1], P[c + 2] - P[a + 2]]; return [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]]; };
+  for (let pass = 0; pass < 3; pass++) {
+    let nf = 0;
+    for (let t = 0; t < R.ix.length; t += 3) {
+      if (![0, 1, 2].some((k) => W[R.ix[t + k]])) continue;
+      const a = fn(R.pos, t), b = fn(OUT, t);
+      if (a[0] * b[0] + a[1] * b[1] + a[2] * b[2] < 0) { nf++; for (let k = 0; k < 3; k++) { flip[R.ix[t + k]] = 1; for (const j of adj[R.ix[t + k]]) flip[j] = 1; } }
+    }
+    if (pass === 0) console.log(`surface: ${nf} triangles turned over, smoothed out`);
+    for (let it = 0; it < 30; it++) {
+      const next = Float32Array.from(OUT);
+      for (let i = 0; i < nR; i++) {
+        if (!(flip[i] || (it < 4 && W[i] > 0))) continue;
+        if (nearNipple([OUT[i * 3], OUT[i * 3 + 1], OUT[i * 3 + 2]], 0.03)) continue;
+        const a = [0, 0, 0]; let n = 0;
+        for (const j of adj[i]) { n++; for (let k = 0; k < 3; k++) a[k] += OUT[j * 3 + k]; }
+        const lam = flip[i] ? 0.7 : 0.35;
+        if (n) for (let k = 0; k < 3; k++) next[i * 3 + k] = OUT[i * 3 + k] * (1 - lam) + (a[k] / n) * lam;
+      }
+      OUT.set(next);
+    }
   }
 }
 console.log(`surface: ${drawn} vertices of the underwear drawn onto the model's skin`);
@@ -350,7 +388,9 @@ for (let t = 0; t < R.ix.length; t += 3) {
     // skin round it in our tone at every point, not one tone for the whole patch, which showed as a patch.)
     if (DIRECT) {
       const nc = sampleN(c, baseTris), base = [0, 1, 2].map((k) => (bw[0] * fill[ids[0] * 3 + k] + bw[1] * fill[ids[1] * 3 + k] + bw[2] * fill[ids[2] * 3 + k]) / sw);
-      col = base.map((v, k) => Math.max(0, Math.min(255, v * Math.min(1.6, Math.max(0.45, nc[k] / Math.max(1, low[k]))))));
+      // (Its mottling at 60%, the skin even like the rest of ours; full round the nipples and over the vulva.)
+      const strong = nearNipple(p, 0.045) || (Math.abs(p[0]) < 0.06 && p[1] < hipY - 0.03 && p[1] > hipY - 0.3), kD = strong ? 1 : 0.6;
+      col = base.map((v, k) => Math.max(0, Math.min(255, v * (1 + (Math.min(1.6, Math.max(0.45, nc[k] / Math.max(1, low[k]))) - 1) * kD))));
     }
     else { const det = nodeCol(c, baseTris, low), base = [0, 1, 2].map((k) => (bw[0] * fill[ids[0] * 3 + k] + bw[1] * fill[ids[1] * 3 + k] + bw[2] * fill[ids[2] * 3 + k]) / sw); col = base.map((v, k) => Math.min(255, v * det[k])); }
     for (let k = 0; k < 3; k++) px[o + k] = Math.round(px[o + k] + (col[k] - px[o + k]) * wt);
@@ -363,6 +403,40 @@ console.log(`map: ${baked} texels of the underwear taken from the model's skin`)
 // 6. A man's penis piece: the model's triangles, their own vertices, their texels packed into a tile under the map.
 const POS = Array.from(OUT), UVS = Array.from(R.uv), IX = Array.from(R.ix);
 let TH = 0, tileBuf = null;
+// The nipples and areolae in relief (owner: fuller, living): on each, a low dome over the areola (2.5 mm, 1.8 cm
+// across its radius) and the nipple on it (5 mm out, 4.5 mm round, its tip rounded), a piece of their own over the
+// skin, sunk 1.8 mm into it at its rim so it grows out of it; its uvs the skin's under each point (the same texels).
+if (nipples.length) {
+  const gR = grid(OUT, Array.from(R.ix));
+  const RA = 0.018, HA = 0.0025, RN = 0.0045, HN = 0.005, NRG = 14, NSEG = 32;
+  const height = (r) => { const a = HA * (1 - (r / RA) ** 2) ** 2, nip = r < RN * 1.4 ? HN * Math.sqrt(Math.max(0, 1 - (r / (RN * 1.4)) ** 2.4)) : 0; return Math.max(a, nip * 0.85 + a) - 0.0018 * (r / RA) ** 4; };
+  for (const q of nipples) {
+    const c0 = closest(OUT, Array.from(R.ix), gR, q, 3);
+    if (!c0) continue;
+    const t0 = c0.t, P0 = c0.q;
+    // (The skin's normal there, and two directions on it.)
+    const fnrm = (() => { const [a, b, c] = [R.ix[t0] * 3, R.ix[t0 + 1] * 3, R.ix[t0 + 2] * 3]; const u = [OUT[b] - OUT[a], OUT[b + 1] - OUT[a + 1], OUT[b + 2] - OUT[a + 2]], v = [OUT[c] - OUT[a], OUT[c + 1] - OUT[a + 1], OUT[c + 2] - OUT[a + 2]]; const n = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]], l = Math.hypot(...n) || 1; return n.map((x) => x / l); })();
+    const nz = fnrm[2] < 0 ? fnrm.map((x) => -x) : fnrm;
+    const e1 = (() => { const up = [0, 1, 0], d = up[0] * nz[0] + up[1] * nz[1] + up[2] * nz[2], v = up.map((x, k) => x - nz[k] * d), l = Math.hypot(...v); return v.map((x) => x / l); })();
+    const e2 = [nz[1] * e1[2] - nz[2] * e1[1], nz[2] * e1[0] - nz[0] * e1[2], nz[0] * e1[1] - nz[1] * e1[0]];
+    const base = POS.length / 3, ringR = (k) => RA * (k / NRG) ** 1.6;
+    // (The centre, then rings out to the rim, each point on the skin under it, raised along the normal.)
+    const vert = (r, a) => {
+      const p = [0, 1, 2].map((k) => P0[k] + (e1[k] * Math.cos(a) + e2[k] * Math.sin(a)) * r);
+      const c = closest(OUT, Array.from(R.ix), gR, p, 2), s0 = c ? c.q : p, h = height(r);
+      const uv = c ? [0, 1].map((ax) => [0, 1, 2].reduce((s2, k) => s2 + c.w[k] * R.uv[R.ix[c.t + k] * 2 + ax], 0)) : [R.uv[R.ix[t0] * 2], R.uv[R.ix[t0] * 2 + 1]];
+      POS.push(s0[0] + nz[0] * h, s0[1] + nz[1] * h, s0[2] + nz[2] * h);
+      UVS.push(uv[0], uv[1]);
+    };
+    vert(0, 0);
+    for (let k = 1; k <= NRG; k++) for (let j = 0; j < NSEG; j++) vert(ringR(k), (j / NSEG) * 2 * Math.PI);
+    const id = (k, j) => (k === 0 ? base : base + 1 + (k - 1) * NSEG + (j % NSEG));
+    for (let j = 0; j < NSEG; j++) IX.push(id(0, 0), id(1, j), id(1, j + 1));
+    for (let k = 1; k < NRG; k++) for (let j = 0; j < NSEG; j++) IX.push(id(k, j), id(k + 1, j), id(k + 1, j + 1), id(k, j), id(k + 1, j + 1), id(k, j + 1));
+  }
+  // (Their winding outward: flipped if the first faces point into the body.)
+  console.log(`nipples: ${nipples.length} in relief, ${(1 + NRG * NSEG) * nipples.length} vertices`);
+}
 if (gTris.length) {
   const used = [...new Set(gTris)];
   // (Its tone against the model's skin round it: the mean of the region's smoothed tone.)
