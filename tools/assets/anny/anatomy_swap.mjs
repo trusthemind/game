@@ -407,16 +407,17 @@ let TH = 0, tileBuf = null;
 // across its radius) and the nipple on it (5 mm out, 4.5 mm round, its tip rounded), a piece of their own over the
 // skin, sunk 1.8 mm into it at its rim so it grows out of it; its uvs the skin's under each point (the same texels).
 if (nipples.length) {
-  // (Each at its areola's middle on our map: the pinkest, darkest texels within 5 cm of the breast's most forward
-  // point, their centroid; the forward point alone missed it by a centimetre or two.)
+  // (Each at its areola's middle on our map: the pinkest texels on the breast's front round its most forward point,
+  // their centroid; the forward point alone missed it by a centimetre or two.)
   for (const q of nipples) {
     const L = [];
     for (let i = 0; i < nR; i++) {
       const p = [OUT[i * 3], OUT[i * 3 + 1], OUT[i * 3 + 2]];
-      if (Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]) > 0.05) continue;
+      // (On the breast's front only, within 6 cm: the crease under it is dark too.)
+      if (Math.hypot(p[0] - q[0], p[1] - q[1]) > 0.06 || p[2] < q[2] - 0.03) continue;
       const u = R.uv[i * 2], v = R.uv[i * 2 + 1], x = Math.min(RW - 1, Math.floor((u - Math.floor(u)) * RW)), y = Math.min(RH - 1, Math.floor((v - Math.floor(v)) * RH)), o = (y * RW + x) * 3;
       const c = [px[o], px[o + 1], px[o + 2]];
-      L.push([(c[0] - c[1]) / Math.max(1, c[0]) + (255 - c[0]) / 600, p]);
+      L.push([(c[0] - c[1]) / Math.max(1, c[0]) - (c[2] - c[1]) / Math.max(1, c[0]) * 0.3, p]);
     }
     L.sort((a, b) => b[0] - a[0]);
     const top = L.slice(0, Math.max(3, Math.floor(L.length * 0.06)));
