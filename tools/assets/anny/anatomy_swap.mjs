@@ -52,9 +52,9 @@ for (let i = 0; i < nR; i++) cloth[i] = grey(texel(R.img.data, RW, RH, R.uv[i * 
 cloth = cloth.map((c, i) => (c && [...adj[i]].filter((j) => cloth[j]).length >= adj[i].size * 0.5 ? 1 : 0));
 const W = new Float32Array(nR);
 for (let i = 0; i < nR; i++) W[i] = cloth[i];
-for (let ring = 0; ring < 9; ring++) {
+for (let ring = 0; ring < 7; ring++) {
   const next = Float32Array.from(W);
-  for (let i = 0; i < nR; i++) if (W[i] < 1) { let m = 0; for (const j of adj[i]) m = Math.max(m, W[j]); next[i] = Math.max(W[i], ring < 5 ? (m >= 1 ? 1 : W[i]) : m * 0.6); }
+  for (let i = 0; i < nR; i++) if (W[i] < 1) { let m = 0; for (const j of adj[i]) m = Math.max(m, W[j]); next[i] = Math.max(W[i], ring < 3 ? (m >= 1 ? 1 : W[i]) : m * 0.6); }
   W.set(next);
 }
 let ys = [];
@@ -393,8 +393,9 @@ for (let t = 0; t < R.ix.length; t += 3) {
       let nc = sampleN(c, baseTris);
       if (nc[2] / Math.max(1, nc[0]) < 0.55 || nc[0] > 235) nc = low.slice();
       const base = [0, 1, 2].map((k) => (bw[0] * fill[ids[0] * 3 + k] + bw[1] * fill[ids[1] * 3 + k] + bw[2] * fill[ids[2] * 3 + k]) / sw);
-      // (Its mottling at 25%, the skin ours; full round the nipples and over the vulva.)
-      const strong = nearNipple(p, 0.045) || (Math.abs(p[0]) < 0.06 && p[1] < hipY - 0.03 && p[1] > hipY - 0.3), kD = strong ? 1 : 0.25;
+      // (Owner: stay with the reference. The model's detail only round the nipples and over the vulva; elsewhere
+      // the skin is ours alone: its mottling and its hair's strands came along with it.)
+      const strong = nearNipple(p, 0.045) || (Math.abs(p[0]) < 0.06 && p[1] < hipY - 0.03 && p[1] > hipY - 0.3), kD = strong ? 1 : 0;
       col = base.map((v, k) => Math.max(0, Math.min(255, v * (1 + (Math.min(1.6, Math.max(0.45, nc[k] / Math.max(1, low[k]))) - 1) * kD))));
     }
     else { const det = nodeCol(c, baseTris, low), base = [0, 1, 2].map((k) => (bw[0] * fill[ids[0] * 3 + k] + bw[1] * fill[ids[1] * 3 + k] + bw[2] * fill[ids[2] * 3 + k]) / sw); col = base.map((v, k) => Math.min(255, v * det[k])); }
