@@ -406,8 +406,9 @@ console.log(`map: ${baked} texels of the underwear taken from the model's skin`)
 // 6. A man's penis piece: the model's triangles, their own vertices, their texels packed into a tile under the map.
 const POS = Array.from(OUT), UVS = Array.from(R.uv), IX = Array.from(R.ix);
 let TH = 0, tileBuf = null;
-// The nipples and areolae in relief (owner: fuller, living): on each, a low dome over the areola (2.5 mm, 1.8 cm
-// across its radius) and the nipple on it (5 mm out, 4.5 mm round, its tip rounded), a piece of their own over the
+// The nipples and areolae in relief (owner: fuller, living): on each, a low dome over the areola (3 mm, 2 cm
+// across its radius) and the nipple on it (6 mm out, 5.5 mm round, its flank flowing into the areola; smaller, the
+// game's skin shading and simplification flattened them), a piece of their own over the
 // skin, sunk 1.8 mm into it at its rim so it grows out of it; its uvs the skin's under each point (the same texels).
 if (nipples.length) {
   // (Each at its areola's middle: the pinkest of the placed model's vertices on that breast's front (its own map,
@@ -432,7 +433,7 @@ if (nipples.length) {
   }
   console.log(`nipples at the areolae: ${nipples.map((p) => p.map((v) => v.toFixed(3)).join(',')).join(' / ')}`);
   const gR = grid(OUT, Array.from(R.ix));
-  const RA = 0.02, HA = 0.002, RN = 0.005, HN = 0.0038, NRG = 16, NSEG = 32;
+  const RA = 0.02, HA = 0.003, RN = 0.0055, HN = 0.006, NRG = 16, NSEG = 32;
   // (A soft profile: the nipple's flank flows into the areola, no step at its foot.)
   const height = (r) => { const a = HA * (1 - (r / RA) ** 2) ** 2, nip = HN * Math.exp(-((r / RN) ** 2.6)); return a + nip - 0.0018 * (r / RA) ** 4; };
   for (const q of nipples) {

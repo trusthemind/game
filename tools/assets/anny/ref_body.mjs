@@ -171,6 +171,38 @@ for (let i = 0; i < tp.count; i++) {
 // A grafted head (head_swap.mjs: the reference's neck over the body's, two layers a few mm apart): round the neck,
 // from the chin to 9 cm under it, each vertex takes the mean of the weights within 2.5 cm of it, both layers alike,
 // so they move as one (apart, the body's neck poked through the head's in flaps once posed).
+// A nude body made from a default one (anatomy_swap.mjs): the trunk's weights evened over 3 cm, between the hips and
+// the shoulders: the skin drawn onto the model's under the old underwear took nearer Anny weights of other bones
+// (the breasts') than the skin round it, and a crease showed along the old hems once posed.
+if (NUDE && process.env.EVEN_TRUNK !== '0') {
+  const hip = sk.bones.filter((b) => /^upperleg01/i.test(b.name)).map((b) => b.getWorldPosition(new THREE.Vector3()).y);
+  const sh = sk.bones.filter((b) => /^(upperarm01|shoulder01)/i.test(b.name)).map((b) => b.getWorldPosition(new THREE.Vector3()).y);
+  // (From just over the hip joints: the genitals under them stay rigid on the pelvis.)
+  const y0 = Math.max(...hip) + 0.04, y1 = Math.max(...sh) - 0.03, R2 = 0.03;
+  const zone = [];
+  for (let i = 0; i < tp.count; i++) { const y = tp.getY(i); if (y > y0 - R2 && y < y1 + R2) zone.push(i); }
+  const g = new Map(), K = (x, y, z) => Math.floor(x / R2) + ',' + Math.floor(y / R2) + ',' + Math.floor(z / R2);
+  for (const i of zone) { const k = K(tp.getX(i), tp.getY(i), tp.getZ(i)); (g.get(k) ?? g.set(k, []).get(k)).push(i); }
+  const W0 = new Map(zone.map((i) => { const m = new Map(); for (let c = 0; c < 4; c++) if (SW[i * 4 + c]) m.set(SI[i * 4 + c], SW[i * 4 + c]); return [i, m]; }));
+  let ns = 0;
+  for (const i of zone) {
+    const y = tp.getY(i);
+    if (y < y0 || y > y1) continue;
+    const x = tp.getX(i), z = tp.getZ(i), cx = Math.floor(x / R2), cy = Math.floor(y / R2), cz = Math.floor(z / R2), acc = new Map();
+    for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) for (let dz = -1; dz <= 1; dz++) for (const j of g.get((cx + dx) + ',' + (cy + dy) + ',' + (cz + dz)) ?? []) {
+      const d2 = (tp.getX(j) - x) ** 2 + (tp.getY(j) - y) ** 2 + (tp.getZ(j) - z) ** 2;
+      if (d2 > R2 * R2) continue;
+      // (Not across the body: an arm hanging by the side, the other side of a thin waist.)
+      if (Math.sign(tp.getX(j)) !== Math.sign(x) && Math.abs(x) > 0.04) continue;
+      const w = 1 - Math.sqrt(d2) / R2;
+      for (const [b, v] of W0.get(j)) acc.set(b, (acc.get(b) ?? 0) + v * w);
+    }
+    const top = [...acc].sort((a, b) => b[1] - a[1]).slice(0, 4), s = top.reduce((a, t) => a + t[1], 0) || 1;
+    for (let c = 0; c < 4; c++) { SI[i * 4 + c] = top[c] ? top[c][0] : 0; SW[i * 4 + c] = top[c] ? top[c][1] / s : 0; }
+    ns++;
+  }
+  window.__rigid += \`; trunk: \${ns} vertices' weights evened over 3 cm\`;
+}
 if (LM && LM.chin) {
   const y0 = LM.chin[1] + off.y - 0.09, y1 = LM.chin[1] + off.y + 0.005, R2 = 0.025;
   const zone = [];
