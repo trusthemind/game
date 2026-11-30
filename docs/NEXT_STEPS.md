@@ -157,6 +157,9 @@ Mouth movement itself: later (owner, 2026-11-28).
 
 ## 10. Done 2026-11-29: the game runs on the Anny skeleton
 
+(Owner, 2026-11-30: only our own characters stay, the references' two heads and Elin: Anny's own bodies, their
+underwear/anatomy pieces (annyNude.ts, anny_body_<sex>.json) and human_<sex>_anny.glb are gone; the rig and clips
+stay. Below, the history.)
 The default bodies are the Anny ones on their own MakeHuman rig (`human_<sex>_anny.glb`, 116 bones;
 `tools/assets/anny/build_human.mjs` renames its bones to ours where they are the same joint, so gear, IK, weapons
 and hair find them). The 52 UAL clips are retargeted to it offline (`character_anny.glb`,

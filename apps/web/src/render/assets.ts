@@ -19,11 +19,11 @@ export interface AssetLibrary {
   humanM: GLTF | null;
   humanF: GLTF | null;
   /** The default bodies on the Anny rig: the fit references themselves (human_<sex>_ref.glb,
-   * tools/assets/anny/ref_body.mjs), their underwear painted on; humanM / humanF (Anny's) with the 'nude' setting. */
+   * tools/assets/anny/ref_body.mjs), their underwear painted on. humanM / humanF are these too there. */
   humanRefM?: GLTF | null;
   humanRefF?: GLTF | null;
   /** The 'nude' setting's bodies on the Anny rig: nude 3D references (Sketchfab, CC BY; human_<sex>_nude.glb,
-   * ref_body.mjs --nude). Where a sex has none, Anny's own (humanM / humanF, its anatomy pieces) stands in. */
+   * under our references' heads: head_swap.mjs, ref_body.mjs --nude). Where a sex has none, its default body. */
   humanNudeM?: GLTF | null;
   humanNudeF?: GLTF | null;
   hair: Map<string, THREE.SkinnedMesh>;
@@ -146,7 +146,7 @@ export function loadAssets(onProgress?: (p: number) => void): Promise<AssetLibra
     for (const c of g.scene.children) m.set(c.name, c);
     return m;
   };
-  pending = Promise.all([load('character'), load('character_f').catch(() => null), load('weapons'), load('melee'), load('props'), load('nature'), load('mods'), load(`human_m${HUMAN_SUFFIX}`).catch(() => null), load(`human_f${HUMAN_SUFFIX}`).catch(() => null), load('hair').catch(() => null), load('furniture').catch(() => null), load('gear').catch(() => null), load('vehicles').catch(() => null), load('furniture_sf').catch(() => null), HUMAN_SUFFIX ? null : preloadIdentityTextures(), ANNY_SKELETON ? load('character_anny') : null, ANNY_SKELETON ? load('human_m_ref').catch(() => null) : null, ANNY_SKELETON ? load('human_f_ref').catch(() => null) : null, ANNY_SKELETON && NUDE_BODIES.includes('m') ? load('human_m_nude').catch(() => null) : null, ANNY_SKELETON && NUDE_BODIES.includes('f') ? load('human_f_nude').catch(() => null) : null]).then(
+  pending = Promise.all([load('character'), load('character_f').catch(() => null), load('weapons'), load('melee'), load('props'), load('nature'), load('mods'), ANNY_SKELETON ? null : load(`human_m${HUMAN_SUFFIX}`).catch(() => null), ANNY_SKELETON ? null : load(`human_f${HUMAN_SUFFIX}`).catch(() => null), load('hair').catch(() => null), load('furniture').catch(() => null), load('gear').catch(() => null), load('vehicles').catch(() => null), load('furniture_sf').catch(() => null), HUMAN_SUFFIX ? null : preloadIdentityTextures(), ANNY_SKELETON ? load('character_anny') : null, ANNY_SKELETON ? load('human_m_ref').catch(() => null) : null, ANNY_SKELETON ? load('human_f_ref').catch(() => null) : null, ANNY_SKELETON && NUDE_BODIES.includes('m') ? load('human_m_nude').catch(() => null) : null, ANNY_SKELETON && NUDE_BODIES.includes('f') ? load('human_f_nude').catch(() => null) : null]).then(
     ([character, characterF, weapons, melee, props, nature, mods, humanM, humanF, hairDoc, furniture, gearDoc, vehicleDoc, furnitureSf, , clipDoc, humanRefM, humanRefF, humanNudeM, humanNudeF]) => {
       const hair = new Map<string, THREE.SkinnedMesh>();
       hairDoc?.scene.traverse((o) => {
@@ -172,6 +172,12 @@ export function loadAssets(onProgress?: (p: number) => void): Promise<AssetLibra
           const m = o as THREE.Mesh;
           if (m.isMesh && !(m as THREE.SkinnedMesh).isSkinnedMesh) m.geometry = toCreasedNormals(m.geometry, (40 * Math.PI) / 180);
         });
+      // (On the Anny skeleton the bodies are ours, the references' (owner, 2026-11-30: Anny's own bodies dropped):
+      // the base bodies are those.)
+      if (ANNY_SKELETON) {
+        humanM = humanRefM;
+        humanF = humanRefF;
+      }
       ready = { character, characterF, humanM, humanF, humanRefM, humanRefF, humanNudeM, humanNudeF, hair, clips, weapons: byName(weapons), melee: byName(melee), mods: byName(mods), props: byName(props), nature: byName(nature), furniture: furniture ? byName(furniture) : new Map(), gear: gearDoc ? byName(gearDoc) : new Map(), bodies: new Map(), vehicles: vehicleDoc ? byName(vehicleDoc) : new Map() };
       addSketchfabFurniture(ready.furniture, furnitureSf);
       return ready;

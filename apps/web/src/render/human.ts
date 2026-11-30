@@ -49,9 +49,9 @@ export function pelvisRetarget(body: THREE.SkinnedMesh, sex: 'm' | 'f'): [number
 
 /** Clone a modelled human body (own skeleton per instance). Null when the pack isn't available. */
 export function cloneHuman(lib: AssetLibrary, sex: 'm' | 'f'): HumanParts | null {
-  // The reference bodies by default; with the 'nude' setting the nude references (human_<sex>_nude.glb), else
-  // Anny's (underwear and anatomy of their own).
-  const nude = nudity() === 'nude';
+  // The reference bodies by default; with the 'nude' setting the nude ones (human_<sex>_nude.glb: our references'
+  // heads on nude bodies), else the default one.
+  const nude = nudity() === 'nude' && !!(sex === 'f' ? lib.humanNudeF : lib.humanNudeM);
   const ref = nude ? (sex === 'f' ? lib.humanNudeF : lib.humanNudeM) : sex === 'f' ? lib.humanRefF : lib.humanRefM;
   const src = ref ?? (sex === 'f' ? lib.humanF : lib.humanM);
   if (!src) return null;

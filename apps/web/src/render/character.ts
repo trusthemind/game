@@ -38,7 +38,6 @@ import { SCULPT, SCULPT_EYE_GLSL, SCULPT_RIM_GLSL, SCULPT_SKIN_GLSL, faceMarkUni
 import { FACE_ID_GLSL, IDENTITIES_OFF, faceSkinUniforms, identityField, identityTexturedMaterial, identityTint, withAiBody } from './faceIdentity';
 import { ease, newPalm, palmFrame, reachArm, reachPalm, type Arm } from './armIK';
 import { nudity, nudityVersion } from './nudity';
-import { UNDERWEAR_COLOR, loadAnnyBody, pieceGeometry } from './annyNude';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Appearance
@@ -2191,7 +2190,6 @@ export class CharacterView {
   private coverUnderwear(): void {
     const human = this.human;
     this.nudeV = nudityVersion();
-    if (human && ANNY_SKELETON && !human.ref) this.annyNude();
     if (!human || (!human.underwear.length && !human.anatomy.length)) return;
     const kit = kitFor(this.look);
     const top = kit.some((k) => k.slot === 'top');
@@ -2202,39 +2200,6 @@ export class CharacterView {
     const bare = (m: THREE.Object3D) => !heroBody && !(m.userData.covers === 'top' ? top : pants);
     for (const m of human.underwear) m.visible = bare(m) && !nude;
     for (const m of human.anatomy) m.visible = bare(m) && nude;
-  }
-
-  /**
-   * The Anny bodies (annyNude.ts): their underwear and anatomy are meshes of their own, loaded once; into
-   * human.underwear and human.anatomy, which coverUnderwear shows by the setting and what covers them.
-   */
-  private annyNudeLoaded = false;
-  private annyNude(): void {
-    if (this.annyNudeLoaded) return;
-    this.annyNudeLoaded = true;
-    const heroBody = !!this.look.model || (!!this.look.hero && !!HERO_HEADS[this.look.hero]?.body);
-    if (heroBody) return;
-    void loadAnnyBody(this.look.sex).then((b) => {
-      const human = this.human;
-      if (!b || this.disposed || !human) return;
-      const skin = humanBodyMaterial(human.srcMaterial, this.look, this.u, false, false);
-      const fabric = worldMat(new THREE.MeshStandardMaterial({ color: UNDERWEAR_COLOR, roughness: 0.92, name: 'underwear_fabric' }), this.u, null);
-      for (const piece of b.anatomy) {
-        const m = this.mountSkinned(pieceGeometry(piece, human.body.skeleton), skin, `Anatomy_${piece.name}`);
-        m.userData.covers = 'pants';
-        m.castShadow = this.shadows;
-        human.anatomy.push(m);
-      }
-      for (const piece of b.underwear) {
-        const m = this.mountSkinned(pieceGeometry(piece, human.body.skeleton), fabric, `Underwear_${piece.covers}`);
-        m.userData.covers = piece.covers ?? 'pants';
-        m.castShadow = this.shadows;
-        human.underwear.push(m);
-      }
-      // (In after the body was shaped: shaped with it now.)
-      this.applyShape();
-      this.coverUnderwear();
-    });
   }
 
   /** Where the clothes just put on end round the waist, for the body's mask (measureCover): once per body and kit. */
