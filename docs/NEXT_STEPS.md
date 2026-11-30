@@ -221,7 +221,13 @@ Left:
   added to the skin_<sex> handoffs), then ref_body.mjs on the result; the man from the bodybuilder without
   paint_eyes (the head brings its own eyes). ref_body evens the weights round the grafted neck. TEX_SKIN_NUDE is
   TEX_SKIN_REF: the same head, the same tone. Left: a faint tone line at the cut; a light streak on the man's
-  scalp (the reference map's own, or a gap between its islands). The default (ref) men's
+  scalp (the reference map's own, or a gap between its islands).
+- Owner (2026-11-30): the default bodies are the best; make the nude ones from them (take the underwear off, bring
+  the anatomy over). tools/assets/anny/anatomy_swap.mjs <skin_<sex> handoff> <nude model handoff> <out> <sex> is a
+  first try, not in the game: the underwear's vertices drawn onto the placed model, its skin filled from round it,
+  the model's darker detail on it, a man's penis piece copied. Its result is not good yet: the underwear's hem
+  still outlined, the woman's model placed 15 mm off (her breasts flattened), the penis piece pale. The game keeps
+  the head_swap bodies meanwhile. The default (ref) men's
   hands stretch badly when the fingers curl (seen in a close-up, 2026-11-30).
 - The e2e smoke test fails before and after this change: the character editor opens after "Start" and covers
   "Deploy" (Save it first).

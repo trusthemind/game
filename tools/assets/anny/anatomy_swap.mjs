@@ -1,0 +1,357 @@
+// The nude bodies made from the default ones (owner, 2026-11-30: "the first bodies are the best"): the reference body
+// (refs/ai via Tripo, the default body, its underwear painted and modelled on) with its underwear taken off, by a
+// downloaded nude model's anatomy (tools/assets/sketchfab.mjs, CC BY):
+//  - the underwear (its grey texels, by the vertices' colour) is the region; within it the reference's surface is
+//    drawn onto the nude model's (placed on it by a similarity fitted to the region's surroundings, iterated closest
+//    points), and its colour map takes the model's skin there (texel by texel, toned to the reference's skin);
+//  - a man's penis and scrotum (the model's, standing off the pelvis) are added as a piece of their own, their texels
+//    on a tile under the map; the boxers' bulge under them is drawn onto the model's pelvis without them.
+// The face, the body's shape outside the underwear and the skin are the reference's. The result is a handoff for
+// ref_body.mjs --nude (with the reference's own OpenSculptBoy export).
+//
+//   node tools/assets/anny/anatomy_swap.mjs <reference handoff dir> <nude model handoff dir> <out handoff dir> <m|f>
+import fs from 'node:fs';
+import path from 'node:path';
+import { NodeIO } from '@gltf-transform/core';
+import { ALL_EXTENSIONS } from '@gltf-transform/extensions';
+import sharp from 'sharp';
+
+const [refDir, nudeDir, outDir, sex] = process.argv.slice(2);
+const io = new NodeIO().registerExtensions(ALL_EXTENSIONS);
+const load = async (dir) => {
+  const doc = await io.read(path.join(dir, 'replica.glb'));
+  const p = doc.getRoot().listMeshes()[0].listPrimitives()[0];
+  const tex = p.getMaterial().getBaseColorTexture();
+  const img = await sharp(Buffer.from(tex.getImage())).removeAlpha().raw().toBuffer({ resolveWithObject: true });
+  const app = JSON.parse(fs.readFileSync(path.join(dir, 'appearance.json'), 'utf8'));
+  return { doc, p, tex, img, app, pos: Float32Array.from(p.getAttribute('POSITION').getArray()), uv: Float32Array.from(p.getAttribute('TEXCOORD_0').getArray()), ix: Uint32Array.from(p.getIndices().getArray()) };
+};
+const R = await load(refDir), N = await load(nudeDir);
+const RW = R.img.info.width, RH = R.img.info.height, NW = N.img.info.width, NH = N.img.info.height;
+const nR = R.pos.length / 3, nN = N.pos.length / 3;
+const ss = (e0, e1, x) => { const t = Math.min(1, Math.max(0, (x - e0) / (e1 - e0))); return t * t * (3 - 2 * t); };
+const texel = (img, W, H, u, v) => {
+  const x = (u - Math.floor(u)) * W - 0.5, y = (v - Math.floor(v)) * H - 0.5, x0 = Math.max(0, Math.min(W - 1, Math.floor(x))), y0 = Math.max(0, Math.min(H - 1, Math.floor(y)));
+  const x1 = Math.min(W - 1, x0 + 1), y1 = Math.min(H - 1, y0 + 1), fx = Math.min(1, Math.max(0, x - x0)), fy = Math.min(1, Math.max(0, y - y0));
+  return [0, 1, 2].map((k) => img[(y0 * W + x0) * 3 + k] * (1 - fx) * (1 - fy) + img[(y0 * W + x1) * 3 + k] * fx * (1 - fy) + img[(y1 * W + x0) * 3 + k] * (1 - fx) * fy + img[(y1 * W + x1) * 3 + k] * fx * fy);
+};
+const grey = (c) => { const mx = Math.max(...c), mn = Math.min(...c); return mx > 50 && (mx - mn) / mx < 0.13; };
+
+// 1. The underwear: the reference's vertices whose colour is the fabric's grey, grown three rings (its ragged hem),
+// then a weight fading over four more (the region's edge blends).
+const adj = Array.from({ length: nR }, () => new Set());
+for (let t = 0; t < R.ix.length; t += 3) for (let e = 0; e < 3; e++) { const a = R.ix[t + e], b = R.ix[t + (e + 1) % 3]; adj[a].add(b); adj[b].add(a); }
+// (Split vertices at the uv seams share a position: one mask for them.)
+const posKey = (P, i) => [0, 1, 2].map((a) => Math.round(P[i * 3 + a] * 1e5)).join(',');
+const same = new Map();
+for (let i = 0; i < nR; i++) { const k = posKey(R.pos, i); (same.get(k) ?? same.set(k, []).get(k)).push(i); }
+for (const g of same.values()) for (const i of g) for (const j of g) if (i !== j) for (const n of adj[j]) adj[i].add(n);
+let cloth = new Uint8Array(nR);
+for (let i = 0; i < nR; i++) cloth[i] = grey(texel(R.img.data, RW, RH, R.uv[i * 2], R.uv[i * 2 + 1])) ? 1 : 0;
+// (Lone grey vertices elsewhere, the hair or a shadow, aren't underwear: only those with mostly grey neighbours.)
+cloth = cloth.map((c, i) => (c && [...adj[i]].filter((j) => cloth[j]).length >= adj[i].size * 0.5 ? 1 : 0));
+const W = new Float32Array(nR);
+for (let i = 0; i < nR; i++) W[i] = cloth[i];
+for (let ring = 0; ring < 9; ring++) {
+  const next = Float32Array.from(W);
+  for (let i = 0; i < nR; i++) if (W[i] < 1) { let m = 0; for (const j of adj[i]) m = Math.max(m, W[j]); next[i] = Math.max(W[i], ring < 5 ? (m >= 1 ? 1 : W[i]) : m * 0.6); }
+  W.set(next);
+}
+let ys = [];
+for (let i = 0; i < nR; i++) if (cloth[i]) ys.push(R.pos[i * 3 + 1]);
+ys.sort((a, b) => a - b);
+console.log(`underwear: ${ys.length} vertices, from ${ys[0]?.toFixed(2)} to ${ys.at(-1)?.toFixed(2)} m`);
+
+// 2. The nude model placed on the reference: a similarity (its scale held within 3%), by iterated closest points between
+// the reference's skin round the underwear (the trunk and thighs, not the underwear itself) and the model.
+const G = 0.02;
+function grid(P, tris) {
+  const g = new Map();
+  for (let t = 0; t < tris.length; t += 3) {
+    const v = [0, 1, 2].map((k) => tris[t + k] * 3), lo = [0, 1, 2].map((a) => Math.min(...v.map((o) => P[o + a]))), hi = [0, 1, 2].map((a) => Math.max(...v.map((o) => P[o + a])));
+    for (let x = Math.floor(lo[0] / G); x <= Math.floor(hi[0] / G); x++) for (let y = Math.floor(lo[1] / G); y <= Math.floor(hi[1] / G); y++) for (let z = Math.floor(lo[2] / G); z <= Math.floor(hi[2] / G); z++) { const k = `${x},${y},${z}`; (g.get(k) ?? g.set(k, []).get(k)).push(t); }
+  }
+  return g;
+}
+function closestTri(p, a, b, c) {
+  const ab = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], ac = [c[0] - a[0], c[1] - a[1], c[2] - a[2]], ap = [p[0] - a[0], p[1] - a[1], p[2] - a[2]];
+  const dot = (u, v) => u[0] * v[0] + u[1] * v[1] + u[2] * v[2];
+  const d1 = dot(ab, ap), d2 = dot(ac, ap);
+  if (d1 <= 0 && d2 <= 0) return [1, 0, 0];
+  const bp = [p[0] - b[0], p[1] - b[1], p[2] - b[2]], d3 = dot(ab, bp), d4 = dot(ac, bp);
+  if (d3 >= 0 && d4 <= d3) return [0, 1, 0];
+  const vc = d1 * d4 - d3 * d2;
+  if (vc <= 0 && d1 >= 0 && d3 <= 0) { const v = d1 / (d1 - d3); return [1 - v, v, 0]; }
+  const cp = [p[0] - c[0], p[1] - c[1], p[2] - c[2]], d5 = dot(ab, cp), d6 = dot(ac, cp);
+  if (d6 >= 0 && d5 <= d6) return [0, 0, 1];
+  const vb = d5 * d2 - d1 * d6;
+  if (vb <= 0 && d2 >= 0 && d6 <= 0) { const w = d2 / (d2 - d6); return [1 - w, 0, w]; }
+  const va = d3 * d6 - d5 * d4;
+  if (va <= 0 && d4 - d3 >= 0 && d5 - d6 >= 0) { const w = (d4 - d3) / (d4 - d3 + (d5 - d6)); return [0, 1 - w, w]; }
+  const den = 1 / (va + vb + vc), v = vb * den, w = vc * den;
+  return [1 - v - w, v, w];
+}
+function closest(P, tris, g, p, maxR = 6) {
+  let best = null, bd = Infinity;
+  const cx = Math.floor(p[0] / G), cy = Math.floor(p[1] / G), cz = Math.floor(p[2] / G);
+  for (let r = 0; r <= maxR && (best === null || bd > ((r - 1) * G) ** 2); r++)
+    for (let x = cx - r; x <= cx + r; x++) for (let y = cy - r; y <= cy + r; y++) for (let z = cz - r; z <= cz + r; z++) {
+      if (Math.max(Math.abs(x - cx), Math.abs(y - cy), Math.abs(z - cz)) !== r) continue;
+      for (const t of g.get(`${x},${y},${z}`) ?? []) {
+        const V = (k) => { const o = tris[t + k] * 3; return [P[o], P[o + 1], P[o + 2]]; }, a = V(0), b = V(1), c = V(2), w = closestTri(p, a, b, c);
+        const q = [0, 1, 2].map((k) => w[0] * a[k] + w[1] * b[k] + w[2] * c[k]), d = (q[0] - p[0]) ** 2 + (q[1] - p[1]) ** 2 + (q[2] - p[2]) ** 2;
+        if (d < bd) (bd = d), (best = { t, w, q });
+      }
+    }
+  return best && { ...best, d: Math.sqrt(bd) };
+}
+// (The region round the underwear on the reference: its skin within 12 cm of it, above the knees, the arms apart.)
+const yLo = ys[0] - 0.12, yHi = ys.at(-1) + 0.12;
+const xs = [];
+for (let i = 0; i < nR; i++) if (cloth[i]) xs.push(Math.abs(R.pos[i * 3]));
+xs.sort((a, b) => a - b);
+const xMax = xs[Math.floor(xs.length * 0.98)] + 0.04;
+const tgt = [];
+for (let i = 0; i < nR; i += 2) { const y = R.pos[i * 3 + 1]; if (y > yLo && y < yHi && Math.abs(R.pos[i * 3]) < xMax && !W[i]) tgt.push(i); }
+let NP = Float32Array.from(N.pos);
+const total = { s: 1 };
+// Umeyama on pairs.
+function similarity(P, Q) {
+  const n = P.length, mp = [0, 1, 2].map((a) => P.reduce((s, p) => s + p[a], 0) / n), mq = [0, 1, 2].map((a) => Q.reduce((s, p) => s + p[a], 0) / n);
+  const C = [[0, 0, 0], [0, 0, 0], [0, 0, 0]];
+  let vp = 0;
+  for (let i = 0; i < n; i++) for (let a = 0; a < 3; a++) { vp += (P[i][a] - mp[a]) ** 2; for (let b = 0; b < 3; b++) C[a][b] += (Q[i][a] - mq[a]) * (P[i][b] - mp[b]); }
+  let Rm = C.map((r) => r.slice());
+  const inv = (M) => { const [a, b, c] = M, d = a[0] * (b[1] * c[2] - b[2] * c[1]) - a[1] * (b[0] * c[2] - b[2] * c[0]) + a[2] * (b[0] * c[1] - b[1] * c[0]); return [[(b[1] * c[2] - b[2] * c[1]) / d, (a[2] * c[1] - a[1] * c[2]) / d, (a[1] * b[2] - a[2] * b[1]) / d], [(b[2] * c[0] - b[0] * c[2]) / d, (a[0] * c[2] - a[2] * c[0]) / d, (a[2] * b[0] - a[0] * b[2]) / d], [(b[0] * c[1] - b[1] * c[0]) / d, (a[1] * c[0] - a[0] * c[1]) / d, (a[0] * b[1] - a[1] * b[0]) / d]]; };
+  for (let it = 0; it < 30; it++) { const I = inv(Rm); Rm = Rm.map((r, i) => r.map((v, j) => (v + I[j][i]) / 2)); }
+  let tr = 0;
+  for (let a = 0; a < 3; a++) for (let b = 0; b < 3; b++) tr += Rm[a][b] * C[a][b];
+  // (Scale held within 3%: both are at their heights already, and free, the fit shrank or swelled the model.)
+  const s = Math.min(1.03 / total.s, Math.max(0.97 / total.s, tr / vp)), t = [0, 1, 2].map((a) => mq[a] - s * (Rm[a][0] * mp[0] + Rm[a][1] * mp[1] + Rm[a][2] * mp[2]));
+  return { s, Rm, t, f: (p) => [0, 1, 2].map((a) => s * (Rm[a][0] * p[0] + Rm[a][1] * p[1] + Rm[a][2] * p[2]) + t[a]) };
+}
+// The model's triangles in the region (its arms apart: in a T pose they cross the trunk's level).
+const nTris = [];
+for (let t = 0; t < N.ix.length; t += 3) if ([0, 1, 2].every((k) => { const o = N.ix[t + k] * 3; return N.pos[o + 1] > yLo - 0.1 && N.pos[o + 1] < yHi + 0.1 && Math.abs(N.pos[o]) < xMax + 0.08; })) nTris.push(N.ix[t], N.ix[t + 1], N.ix[t + 2]);
+for (let it = 0; it < 12; it++) {
+  const g = grid(NP, nTris), P = [], Q = [];
+  const ds = [];
+  for (const i of tgt) { const p = [R.pos[i * 3], R.pos[i * 3 + 1], R.pos[i * 3 + 2]], c = closest(NP, nTris, g, p, 4); if (c) ds.push([c.d, c.q, p]); }
+  ds.sort((a, b) => a[0] - b[0]);
+  // (The closest 80%: the two bodies' own differences aside.)
+  for (const [, q, p] of ds.slice(0, Math.floor(ds.length * 0.8))) (P.push(q), Q.push(p));
+  const sm = similarity(P, Q);
+  for (let i = 0; i < nN; i++) NP.set(sm.f([NP[i * 3], NP[i * 3 + 1], NP[i * 3 + 2]]), i * 3);
+  total.s *= sm.s;
+  if (it === 11) console.log(`placed: scale ${total.s.toFixed(3)}, the region's skin off the model by ${(ds[ds.length >> 1][0] * 1000).toFixed(1)} mm median`);
+}
+
+// 3. A man's penis and scrotum on the model: in front of the crotch, standing off the pelvis. The model's surface
+// for the rest is without them (the boxers' bulge is drawn onto the pelvis under them).
+// (The pants: the underwear's vertices under its widest gap in height, a woman's bra above it.)
+const hipY = (() => {
+  let gi = ys.length - 1, gap = 0;
+  for (let k = 1; k < ys.length; k++) if (ys[k] - ys[k - 1] > gap) (gap = ys[k] - ys[k - 1]), (gi = k);
+  const pants = gap > 0.05 ? ys.slice(0, gi) : ys;
+  return pants[Math.floor(pants.length * 0.85)];
+})();
+const isGenital = (P, i) => { const x = P[i * 3], y = P[i * 3 + 1], z = P[i * 3 + 2]; return Math.abs(x) < 0.06 && y < hipY - 0.03 && y > hipY - 0.32 && z > 0.02; };
+let gTris = [], baseTris = nTris;
+if (sex === 'm') {
+  // (The pelvis's front without them: its surface under the penis, by the triangles' depth: the penis stands out.)
+  const zFront = (() => { const zs = []; for (let i = 0; i < nN; i++) { const y = NP[i * 3 + 1]; if (Math.abs(NP[i * 3]) > 0.07 && Math.abs(NP[i * 3]) < 0.1 && y < hipY - 0.03 && y > hipY - 0.12) zs.push(NP[i * 3 + 2]); } zs.sort((a, b) => a - b); return zs[Math.floor(zs.length * 0.9)] ?? 0.08; })();
+  baseTris = [];
+  for (let t = 0; t < nTris.length; t += 3) {
+    const v = [nTris[t], nTris[t + 1], nTris[t + 2]];
+    if (v.every((i) => isGenital(NP, i) && NP[i * 3 + 2] > zFront - 0.01)) gTris.push(...v);
+    else baseTris.push(...v);
+  }
+  console.log(`genitals: ${gTris.length / 3} triangles of the model's penis and scrotum (in front of ${(zFront * 100).toFixed(1)} cm)`);
+}
+const gBase = grid(NP, baseTris), gAll = grid(NP, nTris);
+
+// (The reference's vertex normals, smooth, one per position.)
+const RN = new Float32Array(R.pos.length);
+for (let t = 0; t < R.ix.length; t += 3) {
+  const [a, b, c] = [R.ix[t] * 3, R.ix[t + 1] * 3, R.ix[t + 2] * 3], P = R.pos;
+  const u = [P[b] - P[a], P[b + 1] - P[a + 1], P[b + 2] - P[a + 2]], v = [P[c] - P[a], P[c + 1] - P[a + 1], P[c + 2] - P[a + 2]];
+  const f = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
+  for (const o of [a, b, c]) for (let k = 0; k < 3; k++) RN[o + k] += f[k];
+}
+for (const g of same.values()) { const sum = [0, 1, 2].map((k) => g.reduce((s2, i) => s2 + RN[i * 3 + k], 0)); for (const i of g) RN.set(sum, i * 3); }
+const rN = (i) => { const n = [RN[i * 3], RN[i * 3 + 1], RN[i * 3 + 2]], l = Math.hypot(...n) || 1; return n.map((v) => v / l); };
+// 4. The reference's underwear drawn onto the model's surface (by W, its edge blending).
+const OUT = Float32Array.from(R.pos);
+let drawn = 0;
+for (let i = 0; i < nR; i++) {
+  if (!W[i]) continue;
+  const p = [R.pos[i * 3], R.pos[i * 3 + 1], R.pos[i * 3 + 2]], c = closest(NP, baseTris, gBase, p, 4);
+  if (!c || c.d > 0.05) continue;
+  // (Inward only, the fabric's thickness taken off, but where the model's shape is the point: the breasts and the
+  // crotch. Drawn out as well, the hips took the model's wider ones: a step at the hem.)
+  const shape = (sex === 'f' && p[1] > hipY + 0.15) || (Math.abs(p[0]) < 0.07 && p[1] < hipY - 0.02 && p[1] > hipY - 0.3);
+  const d = [0, 1, 2].map((k) => c.q[k] - p[k]), n = rN(i), dn = d[0] * n[0] + d[1] * n[1] + d[2] * n[2];
+  const mv = shape || dn < 0 ? d : d.map((v, k) => v - n[k] * dn);
+  for (let k = 0; k < 3; k++) OUT[i * 3 + k] = p[k] + (shape || dn < 0 ? mv[k] : 0) * W[i];
+  drawn++;
+}
+console.log(`surface: ${drawn} vertices of the underwear drawn onto the model's skin`);
+
+// 5. The colour: the reference's own skin tone (its mean round the region), the model's detail on it (its texel over
+// its blurred map there: nipples, areolae, the vulva and the shading come over, its own tone doesn't), blended by W.
+const ring = [0, 0, 0];
+let nring = 0;
+for (const i of tgt) { const c = texel(R.img.data, RW, RH, R.uv[i * 2], R.uv[i * 2 + 1]); if (!(c[0] > c[1] && c[1] > c[2] && c[2] > 20)) continue; for (let k = 0; k < 3; k++) ring[k] += c[k]; nring++; }
+const skin = ring.map((v) => v / (nring || 1));
+// (The model's tone at each of the region's vertices, smoothed over the reference's mesh: a blur of its map mixed its
+// small uv islands, a noisy, dirty skin.)
+const vCol = new Float32Array(nR * 3);
+const sampleN = (c, tris) => { const uv = [0, 1].map((a) => [0, 1, 2].reduce((s2, k) => s2 + c.w[k] * N.uv[tris[c.t + k] * 2 + a], 0)); return texel(N.img.data, NW, NH, uv[0], uv[1]); };
+for (let i = 0; i < nR; i++) {
+  if (!W[i]) continue;
+  const c = closest(NP, baseTris, gBase, [OUT[i * 3], OUT[i * 3 + 1], OUT[i * 3 + 2]], 3);
+  if (c) vCol.set(sampleN(c, baseTris), i * 3);
+}
+// The reference's own skin under the underwear: its colour round the region filled in over the mesh (each vertex
+// the mean of its neighbours, those outside held), the body as if the fabric weren't there.
+const fill = new Float32Array(nR * 3);
+for (let i = 0; i < nR; i++) {
+  if (W[i] >= 1) continue;
+  // (Outside, its texels round the vertex: one texel is noisy.)
+  const a = [0, 0, 0];
+  for (const [du, dv] of [[0, 0], [2, 0], [-2, 0], [0, 2], [0, -2]]) { const c = texel(R.img.data, RW, RH, R.uv[i * 2] + du / RW, R.uv[i * 2 + 1] + dv / RH); for (let k = 0; k < 3; k++) a[k] += c[k] / 5; }
+  fill.set(a, i * 3);
+}
+{
+  // (Seeded with the region's ring mean, then relaxed.)
+  for (let i = 0; i < nR; i++) if (W[i] >= 1) fill.set(skin, i * 3);
+  for (let it = 0; it < 400; it++) {
+    for (let i = 0; i < nR; i++) {
+      if (W[i] < 1) continue;
+      const a = [0, 0, 0];
+      let n = 0;
+      for (const j of adj[i]) { for (let k = 0; k < 3; k++) a[k] += fill[j * 3 + k]; n++; }
+      if (n) for (let k = 0; k < 3; k++) fill[i * 3 + k] = a[k] / n;
+    }
+  }
+}
+const vLow = Float32Array.from(vCol);
+for (let it = 0; it < 25; it++) {
+  const next = Float32Array.from(vLow);
+  for (let i = 0; i < nR; i++) { if (!W[i]) continue; let n = 1; const a = [vLow[i * 3], vLow[i * 3 + 1], vLow[i * 3 + 2]]; for (const j of adj[i]) if (W[j]) { n++; for (let k = 0; k < 3; k++) a[k] += vLow[j * 3 + k]; } for (let k = 0; k < 3; k++) next[i * 3 + k] = a[k] / n; }
+  vLow.set(next);
+}
+console.log(`tone: the reference's skin #${skin.map((v) => Math.round(v).toString(16).padStart(2, '0')).join('')} with the model's detail (${nring} samples)`);
+const nodeCol = (c, tris, low) => {
+  const col = sampleN(c, tris);
+  // (Detail as a ratio to the surroundings, its strength in light only: a hue of the model's own would come back.)
+  const l = (col[0] + col[1] + col[2]) / Math.max(1, low[0] + low[1] + low[2]);
+  // (Darker only, and not far: the anatomy's shading and colour, the nipples, areolae, lips; the model's lighter
+  // patches and its own baked light stay out.)
+  return [0, 1, 2].map((k) => Math.min(1.04, Math.max(0.55, 0.7 * l + 0.3 * (col[k] / Math.max(1, low[k])))));
+};
+const px = Buffer.from(R.img.data), done = new Uint8Array(RW * RH);
+let baked = 0;
+for (let t = 0; t < R.ix.length; t += 3) {
+  const ids = [R.ix[t], R.ix[t + 1], R.ix[t + 2]];
+  if (!ids.some((i) => W[i] > 0)) continue;
+  const T = ids.map((i) => [(R.uv[i * 2] - Math.floor(R.uv[i * 2])) * RW, (R.uv[i * 2 + 1] - Math.floor(R.uv[i * 2 + 1])) * RH]);
+  if (Math.max(...T.map((q) => q[0])) - Math.min(...T.map((q) => q[0])) > RW / 4) continue;
+  const d = (T[1][0] - T[0][0]) * (T[2][1] - T[0][1]) - (T[1][1] - T[0][1]) * (T[2][0] - T[0][0]);
+  if (Math.abs(d) < 1e-9) continue;
+  const m = 1.5 / Math.sqrt(Math.abs(d));
+  const x0 = Math.max(0, Math.floor(Math.min(...T.map((q) => q[0])) - 1)), x1 = Math.min(RW - 1, Math.ceil(Math.max(...T.map((q) => q[0])) + 1));
+  const y0 = Math.max(0, Math.floor(Math.min(...T.map((q) => q[1])) - 1)), y1 = Math.min(RH - 1, Math.ceil(Math.max(...T.map((q) => q[1])) + 1));
+  for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
+    if (done[y * RW + x]) continue;
+    const X = x + 0.5, Y = y + 0.5, w0 = ((T[1][0] - X) * (T[2][1] - Y) - (T[1][1] - Y) * (T[2][0] - X)) / d, w1 = ((T[2][0] - X) * (T[0][1] - Y) - (T[2][1] - Y) * (T[0][0] - X)) / d, w2 = 1 - w0 - w1;
+    if (w0 < -m || w1 < -m || w2 < -m) continue;
+    const bw = [w0, w1, w2].map((w) => Math.max(0, w)), sw = bw[0] + bw[1] + bw[2] || 1;
+    const p = [0, 1, 2].map((k) => (bw[0] * OUT[ids[0] * 3 + k] + bw[1] * OUT[ids[1] * 3 + k] + bw[2] * OUT[ids[2] * 3 + k]) / sw), wt = (bw[0] * W[ids[0]] + bw[1] * W[ids[1]] + bw[2] * W[ids[2]]) / sw;
+    if (wt <= 0) continue;
+    const c = closest(NP, baseTris, gBase, p, 3);
+    if (!c) continue;
+    const low = [0, 1, 2].map((k) => (bw[0] * vLow[ids[0] * 3 + k] + bw[1] * vLow[ids[1] * 3 + k] + bw[2] * vLow[ids[2] * 3 + k]) / sw);
+    const det = nodeCol(c, baseTris, low), base = [0, 1, 2].map((k) => (bw[0] * fill[ids[0] * 3 + k] + bw[1] * fill[ids[1] * 3 + k] + bw[2] * fill[ids[2] * 3 + k]) / sw), o = (y * RW + x) * 3;
+    for (let k = 0; k < 3; k++) px[o + k] = Math.round(px[o + k] + (Math.min(255, base[k] * det[k]) - px[o + k]) * wt);
+    done[y * RW + x] = 1;
+    baked++;
+  }
+}
+console.log(`map: ${baked} texels of the underwear taken from the model's skin`);
+
+// 6. A man's penis piece: the model's triangles, their own vertices, their texels packed into a tile under the map.
+const POS = Array.from(OUT), UVS = Array.from(R.uv), IX = Array.from(R.ix);
+let TH = 0, tileBuf = null;
+if (gTris.length) {
+  const used = [...new Set(gTris)];
+  // (Its tone against the model's skin round it: the mean of the region's smoothed tone.)
+  const gLow = [0, 0, 0];
+  let gn = 0;
+  for (let i = 0; i < nR; i++) if (W[i] && Math.abs(R.pos[i * 3]) < 0.1 && R.pos[i * 3 + 1] < hipY && R.pos[i * 3 + 1] > hipY - 0.15) { for (let k = 0; k < 3; k++) gLow[k] += vLow[i * 3 + k]; gn++; }
+  for (let k = 0; k < 3; k++) gLow[k] /= gn || 1;
+  const par = new Map(used.map((i) => [i, i])), find = (i) => { while (par.get(i) !== i) { par.set(i, par.get(par.get(i))); i = par.get(i); } return i; };
+  for (let t = 0; t < gTris.length; t += 3) { const a = find(gTris[t]); for (const v of [gTris[t + 1], gTris[t + 2]]) { const b = find(v); if (a !== b) par.set(b, a); } }
+  const isl = new Map();
+  for (const i of used) { const r = find(i), u = (N.uv[i * 2] - Math.floor(N.uv[i * 2])) * NW, v = (N.uv[i * 2 + 1] - Math.floor(N.uv[i * 2 + 1])) * NH; const b = isl.get(r) ?? isl.set(r, { x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity }).get(r); b.x0 = Math.min(b.x0, u); b.y0 = Math.min(b.y0, v); b.x1 = Math.max(b.x1, u); b.y1 = Math.max(b.y1, v); }
+  const rects = [...isl.entries()].map(([r, b]) => ({ r, x0: Math.max(0, Math.floor(b.x0) - 3), y0: Math.max(0, Math.floor(b.y0) - 3), x1: Math.min(NW, Math.ceil(b.x1) + 3), y1: Math.min(NH, Math.ceil(b.y1) + 3) })).map((q) => ({ ...q, w: Math.max(1, q.x1 - q.x0), h: Math.max(1, q.y1 - q.y0) }));
+  let scale = 1;
+  for (let tries = 0; tries < 40; tries++) {
+    rects.sort((a, b) => b.h - a.h);
+    let x = 0, y = 0, rowH = 0;
+    for (const q of rects) { const w = Math.ceil(q.w * scale) + 2, h = Math.ceil(q.h * scale) + 2; if (x + w > RW) { x = 0; y += rowH; rowH = 0; } q.px = x + 1; q.py = y + 1; x += w; rowH = Math.max(rowH, h); }
+    TH = y + rowH;
+    if (TH <= RW / 4) break;
+    scale *= 0.93;
+  }
+  TH = Math.ceil(TH / 4) * 4;
+  const comps = [];
+  for (const q of rects) {
+    const w = Math.max(1, Math.round(q.w * scale)), h = Math.max(1, Math.round(q.h * scale));
+    // (Toned as the underwear's texels: the reference's skin, the model's detail on it.)
+    const src = await sharp(N.img.data, { raw: { width: NW, height: NH, channels: 3 } }).extract({ left: q.x0, top: q.y0, width: q.w, height: q.h }).resize(w, h).raw().toBuffer();
+    const buf = Buffer.alloc(src.length);
+    for (let j = 0; j < src.length; j += 3) {
+      const l = (src[j] + src[j + 1] + src[j + 2]) / Math.max(1, gLow[0] + gLow[1] + gLow[2]);
+      for (let k = 0; k < 3; k++) buf[j + k] = Math.min(255, Math.round(skin[k] * Math.min(2, 0.65 * l + 0.35 * (src[j + k] / Math.max(1, gLow[k])))));
+    }
+    comps.push({ input: buf, raw: { width: w, height: h, channels: 3 }, left: q.px, top: q.py });
+  }
+  tileBuf = await sharp({ create: { width: RW, height: TH, channels: 3, background: { r: 128, g: 100, b: 85 } } }).composite(comps).removeAlpha().raw().toBuffer();
+  const rect = new Map(rects.map((q) => [q.r, q]));
+  const H2 = RH + TH;
+  for (let i = 0; i < UVS.length; i += 2) UVS[i + 1] = (UVS[i + 1] - Math.floor(UVS[i + 1])) * (RH / H2);
+  const map = new Map();
+  for (const i of used) {
+    const q = rect.get(find(i)), u = (N.uv[i * 2] - Math.floor(N.uv[i * 2])) * NW, v = (N.uv[i * 2 + 1] - Math.floor(N.uv[i * 2 + 1])) * NH;
+    map.set(i, POS.length / 3);
+    POS.push(NP[i * 3], NP[i * 3 + 1], NP[i * 3 + 2]);
+    UVS.push((q.px + (u - q.x0) * scale) / RW, (RH + q.py + (v - q.y0) * scale) / H2);
+  }
+  for (const i of gTris) IX.push(map.get(i));
+  console.log(`penis: ${gTris.length / 3} triangles added, their texels on a ${RW}x${TH} tile under the map (${(scale * 100).toFixed(0)}%)`);
+}
+
+// 7. Out: smooth normals (one per position), the map, the handoff (the reference's appearance).
+const P2 = Float32Array.from(POS), nA = P2.length / 3, nrm = new Float32Array(P2.length), byPos = new Map();
+for (let t = 0; t < IX.length; t += 3) {
+  const [a, b, c] = [IX[t] * 3, IX[t + 1] * 3, IX[t + 2] * 3];
+  const u = [P2[b] - P2[a], P2[b + 1] - P2[a + 1], P2[b + 2] - P2[a + 2]], v = [P2[c] - P2[a], P2[c + 1] - P2[a + 1], P2[c + 2] - P2[a + 2]];
+  const f = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
+  for (const o of [a, b, c]) for (let k = 0; k < 3; k++) nrm[o + k] += f[k];
+}
+for (let i = 0; i < nA; i++) { const k = [0, 1, 2].map((a) => Math.round(P2[i * 3 + a] * 1e5)).join(','); (byPos.get(k) ?? byPos.set(k, []).get(k)).push(i); }
+for (const g of byPos.values()) { if (g.length < 2) continue; const sum = [0, 1, 2].map((k) => g.reduce((s, i) => s + nrm[i * 3 + k], 0)); for (const i of g) nrm.set(sum, i * 3); }
+for (let i = 0; i < nrm.length; i += 3) { const l = Math.hypot(nrm[i], nrm[i + 1], nrm[i + 2]) || 1; nrm[i] /= l; nrm[i + 1] /= l; nrm[i + 2] /= l; }
+const acc = (type, arr) => R.doc.createAccessor().setType(type).setArray(arr).setBuffer(R.p.getAttribute('POSITION').getBuffer());
+R.p.setAttribute('POSITION', acc('VEC3', P2));
+R.p.setAttribute('NORMAL', acc('VEC3', nrm));
+R.p.setAttribute('TEXCOORD_0', acc('VEC2', Float32Array.from(UVS)));
+for (const sem of R.p.listSemantics()) if (!['POSITION', 'NORMAL', 'TEXCOORD_0'].includes(sem)) R.p.setAttribute(sem, null);
+R.p.setIndices(R.doc.createAccessor().setType('SCALAR').setArray(Uint32Array.from(IX)).setBuffer(R.p.getAttribute('POSITION').getBuffer()));
+const all = tileBuf ? Buffer.concat([px, tileBuf]) : px;
+R.tex.setImage(new Uint8Array(await sharp(all, { raw: { width: RW, height: RH + TH, channels: 3 } }).png().toBuffer())).setMimeType('image/png');
+fs.mkdirSync(outDir, { recursive: true });
+await io.write(path.join(outDir, 'replica.glb'), R.doc);
+fs.writeFileSync(path.join(outDir, 'appearance.json'), JSON.stringify(R.app));
+console.log(`${outDir}: replica.glb + appearance.json`);
