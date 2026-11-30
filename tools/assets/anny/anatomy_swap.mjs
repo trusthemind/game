@@ -224,7 +224,9 @@ for (let t = 0; t < R.ix.length; t += 3) {
 for (const g of same.values()) { const sum = [0, 1, 2].map((k) => g.reduce((s2, i) => s2 + RN[i * 3 + k], 0)); for (const i of g) RN.set(sum, i * 3); }
 const rN = (i) => { const n = [RN[i * 3], RN[i * 3 + 1], RN[i * 3 + 2]], l = Math.hypot(...n) || 1; return n.map((v) => v / l); };
 // 4. The reference's underwear drawn onto the model's surface (by W, its edge blending).
-const FULL = process.env.INWARD !== '1';
+// (Owner: stay with the reference. Its own shape, the fabric's thickness taken off (inward only); the model's shape
+// all the way only with FULL=1.)
+const FULL = process.env.FULL === '1';
 const OUT = Float32Array.from(R.pos);
 let drawn = 0;
 for (let i = 0; i < nR; i++) {
@@ -391,8 +393,8 @@ for (let t = 0; t < R.ix.length; t += 3) {
       let nc = sampleN(c, baseTris);
       if (nc[2] / Math.max(1, nc[0]) < 0.55 || nc[0] > 235) nc = low.slice();
       const base = [0, 1, 2].map((k) => (bw[0] * fill[ids[0] * 3 + k] + bw[1] * fill[ids[1] * 3 + k] + bw[2] * fill[ids[2] * 3 + k]) / sw);
-      // (Its mottling at 60%, the skin even like the rest of ours; full round the nipples and over the vulva.)
-      const strong = nearNipple(p, 0.045) || (Math.abs(p[0]) < 0.06 && p[1] < hipY - 0.03 && p[1] > hipY - 0.3), kD = strong ? 1 : 0.6;
+      // (Its mottling at 25%, the skin ours; full round the nipples and over the vulva.)
+      const strong = nearNipple(p, 0.045) || (Math.abs(p[0]) < 0.06 && p[1] < hipY - 0.03 && p[1] > hipY - 0.3), kD = strong ? 1 : 0.25;
       col = base.map((v, k) => Math.max(0, Math.min(255, v * (1 + (Math.min(1.6, Math.max(0.45, nc[k] / Math.max(1, low[k]))) - 1) * kD))));
     }
     else { const det = nodeCol(c, baseTris, low), base = [0, 1, 2].map((k) => (bw[0] * fill[ids[0] * 3 + k] + bw[1] * fill[ids[1] * 3 + k] + bw[2] * fill[ids[2] * 3 + k]) / sw); col = base.map((v, k) => Math.min(255, v * det[k])); }
