@@ -142,7 +142,13 @@ function similarity(P, Q) {
   const big = [...size.entries()].sort((a, b) => b[1] - a[1])[0][0], keep = [];
   for (let t = 0; t < N.ix.length; t += 3) if (find(node(N.ix[t])) === big) keep.push(N.ix[t], N.ix[t + 1], N.ix[t + 2]);
   console.log(`model: its body ${keep.length / 3} of ${N.ix.length / 3} triangles (${size.size} pieces; the rest, its hair and such, left out)`);
-  N.ix = Uint32Array.from(keep);
+  // (Hair in one mesh with the body, as Gloria's: by its colour, yellower than skin, green over red above 0.8.)
+  const hairy = (t) => { const c = [0, 1, 2].map((k) => keep[t + k]); let h = 0; for (const i of c) { const col = texel(N.img.data, NW, NH, N.uv[i * 2], N.uv[i * 2 + 1]); if (col[1] / Math.max(1, col[0]) > 0.8 || Math.max(...col) < 45) h++; } return h >= 2; };
+  const body = [];
+  let hair = 0;
+  for (let t = 0; t < keep.length; t += 3) { if (hairy(t)) { hair++; continue; } body.push(keep[t], keep[t + 1], keep[t + 2]); }
+  console.log(`model: ${hair} triangles of hair left out by colour`);
+  N.ix = Uint32Array.from(body);
 }
 // The model's triangles in the region (its arms apart: in a T pose they cross the trunk's level).
 const nTris = [];
@@ -220,6 +226,18 @@ for (let i = 0; i < nR; i++) {
   }
   for (let i = 0; i < nR; i++) if (W[i]) for (let k = 0; k < 3; k++) OUT[i * 3 + k] = R.pos[i * 3 + k] + D[i * 3 + k];
 }
+// (The fabric's ledges at its hems, just outside the region, smoothed away: the surface relaxed, 0 to 4 rings round
+// the region's edge.)
+{
+  const near = new Uint8Array(nR);
+  for (let i = 0; i < nR; i++) if (W[i] > 0 && W[i] < 1) near[i] = 1;
+  for (let r = 0; r < 4; r++) { const n2 = near.slice(); for (let i = 0; i < nR; i++) if (near[i]) for (const j of adj[i]) n2[j] = 1; near.set(n2); }
+  for (let it = 0; it < 12; it++) {
+    const next = Float32Array.from(OUT);
+    for (let i = 0; i < nR; i++) { if (!near[i]) continue; const a = [0, 0, 0]; let n = 0; for (const j of adj[i]) { n++; for (let k = 0; k < 3; k++) a[k] += OUT[j * 3 + k]; } if (n) for (let k = 0; k < 3; k++) next[i * 3 + k] = OUT[i * 3 + k] * 0.5 + (a[k] / n) * 0.5; }
+    OUT.set(next);
+  }
+}
 console.log(`surface: ${drawn} vertices of the underwear drawn onto the model's skin`);
 
 // 5. The colour: the reference's own skin tone (its mean round the region), the model's detail on it (its texel over
@@ -275,7 +293,7 @@ for (const i of tgt) {
 }
 const tR = stats(rs), tN = stats(ns);
 if (DIRECT) console.log(`tone: the model's map, mean and spread to the reference's skin (${rs.length} pairs): ${tN.m.map((v) => v.toFixed(0))} -> ${tR.m.map((v) => v.toFixed(0))}`);
-for (let it = 0; it < 25; it++) {
+for (let it = 0; it < 120; it++) {
   const next = Float32Array.from(vLow);
   for (let i = 0; i < nR; i++) { if (!W[i]) continue; let n = 1; const a = [vLow[i * 3], vLow[i * 3 + 1], vLow[i * 3 + 2]]; for (const j of adj[i]) if (W[j]) { n++; for (let k = 0; k < 3; k++) a[k] += vLow[j * 3 + k]; } for (let k = 0; k < 3; k++) next[i * 3 + k] = a[k] / n; }
   vLow.set(next);
