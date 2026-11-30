@@ -32,7 +32,7 @@ const io = new NodeIO().registerExtensions(ALL_EXTENSIONS).registerDependencies(
 // 1. The reference, simplified.
 const ref = await io.read(refPath);
 const tris0 = ref.getRoot().listMeshes()[0].listPrimitives()[0].getIndices().getCount() / 3;
-await ref.transform(weld(), simplify({ simplifier: MeshoptSimplifier, ratio: Math.min(1, Number(process.env.REF_TRIS || 20000) / tris0), error: 0.002 }));
+await ref.transform(weld(), simplify({ simplifier: MeshoptSimplifier, ratio: Math.min(1, Number(process.env.REF_TRIS || 20000) / tris0), error: 0.002, lockBorder: NUDE }));
 const tris1 = ref.getRoot().listMeshes()[0].listPrimitives()[0].getIndices().getCount() / 3;
 const simplified = Buffer.from(await io.writeBinary(ref));
 
@@ -167,6 +167,33 @@ for (let i = 0; i < tp.count; i++) {
     for (let c = 0; c < 4; c++) { SI[i * 4 + c] = top[c] ? top[c][0] : 0; SW[i * 4 + c] = top[c] ? top[c][1] / s : 0; }
   }
   window.__rigid = \`face \${nf} vertices onto the head, genitals \${ng} onto the pelvis\`;
+}
+// A grafted head (head_swap.mjs: the reference's neck over the body's, two layers a few mm apart): round the neck,
+// from the chin to 9 cm under it, each vertex takes the mean of the weights within 2.5 cm of it, both layers alike,
+// so they move as one (apart, the body's neck poked through the head's in flaps once posed).
+if (LM && LM.chin) {
+  const y0 = LM.chin[1] + off.y - 0.09, y1 = LM.chin[1] + off.y + 0.005, R2 = 0.025;
+  const zone = [];
+  for (let i = 0; i < tp.count; i++) { const y = tp.getY(i); if (y > y0 - R2 && y < y1 + R2) zone.push(i); }
+  const g = new Map(), K = (x, y, z) => Math.floor(x / R2) + ',' + Math.floor(y / R2) + ',' + Math.floor(z / R2);
+  for (const i of zone) { const k = K(tp.getX(i), tp.getY(i), tp.getZ(i)); (g.get(k) ?? g.set(k, []).get(k)).push(i); }
+  const W0 = new Map(zone.map((i) => { const m = new Map(); for (let c = 0; c < 4; c++) if (SW[i * 4 + c]) m.set(SI[i * 4 + c], SW[i * 4 + c]); return [i, m]; }));
+  let ns = 0;
+  for (const i of zone) {
+    const y = tp.getY(i);
+    if (y < y0 || y > y1) continue;
+    const x = tp.getX(i), z = tp.getZ(i), cx = Math.floor(x / R2), cy = Math.floor(y / R2), cz = Math.floor(z / R2), acc = new Map();
+    let n = 0;
+    for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) for (let dz = -1; dz <= 1; dz++) for (const j of g.get((cx + dx) + ',' + (cy + dy) + ',' + (cz + dz)) ?? []) {
+      if ((tp.getX(j) - x) ** 2 + (tp.getY(j) - y) ** 2 + (tp.getZ(j) - z) ** 2 > R2 * R2) continue;
+      for (const [b, w] of W0.get(j)) acc.set(b, (acc.get(b) ?? 0) + w);
+      n++;
+    }
+    const top = [...acc].sort((a, b) => b[1] - a[1]).slice(0, 4), s = top.reduce((a, t) => a + t[1], 0) || 1;
+    for (let c = 0; c < 4; c++) { SI[i * 4 + c] = top[c] ? top[c][0] : 0; SW[i * 4 + c] = top[c] ? top[c][1] / s : 0; }
+    ns++;
+  }
+  window.__rigid += \`; neck: \${ns} vertices' weights evened over 2.5 cm\`;
 }
 geo.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(SI, 4));
 geo.setAttribute('skinWeight', new THREE.Float32BufferAttribute(SW, 4));

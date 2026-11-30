@@ -213,7 +213,12 @@ Left:
   Before, all 25 presets gave the same face. CharLab `&fshape=<preset>` (`&face=` is the facing).
   prep_ref.mjs now simplifies to ~200k (error 0.002) and recomputes smooth normals on the full mesh first: at 60k
   (error 0.02) Nora's face came out faceted and her source normals split at the uv seams (patches on the chin).
-  Open: the bodybuilder's face is photo-textured; check it does not resemble a real person. The default (ref) men's
+  Their heads are our references' (owner, 2026-11-30: one to one with the refs/ai faces, as on the default bodies),
+  grafted by tools/assets/anny/head_swap.mjs <body handoff> /home/user/osb_out/skin_<sex> <out> (face landmarks
+  added to the skin_<sex> handoffs), then ref_body.mjs on the result; the man from the bodybuilder without
+  paint_eyes (the head brings its own eyes). ref_body evens the weights round the grafted neck. TEX_SKIN_NUDE is
+  TEX_SKIN_REF: the same head, the same tone. Left: a faint tone line at the cut; a light streak on the man's
+  scalp (the reference map's own, or a gap between its islands). The default (ref) men's
   hands stretch badly when the fingers curl (seen in a close-up, 2026-11-30).
 - The e2e smoke test fails before and after this change: the character editor opens after "Start" and covers
   "Deploy" (Save it first).
