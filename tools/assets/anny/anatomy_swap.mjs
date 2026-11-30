@@ -395,8 +395,12 @@ for (let t = 0; t < R.ix.length; t += 3) {
       const base = [0, 1, 2].map((k) => (bw[0] * fill[ids[0] * 3 + k] + bw[1] * fill[ids[1] * 3 + k] + bw[2] * fill[ids[2] * 3 + k]) / sw);
       // (Owner: stay with the reference. The model's detail only round the nipples and over the vulva; elsewhere
       // the skin is ours alone: its mottling and its hair's strands came along with it.)
-      const strong = nearNipple(p, 0.045) || (Math.abs(p[0]) < 0.06 && p[1] < hipY - 0.03 && p[1] > hipY - 0.3), kD = strong ? 1 : 0;
-      col = base.map((v, k) => Math.max(0, Math.min(255, v * (1 + (Math.min(1.6, Math.max(0.45, nc[k] / Math.max(1, low[k]))) - 1) * kD))));
+      // (Round a nipple: full over the areola, fading out to 3 cm, and past the areola only darker, never lighter: the
+      // model's breast skin is lighter than ours, a light disc round each.)
+      const dn = nipples.length ? Math.min(...nipples.map((q) => Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]))) : Infinity;
+      const vulva = Math.abs(p[0]) < 0.06 && p[1] < hipY - 0.03 && p[1] > hipY - 0.3;
+      const kD = vulva ? 1 : 1 - ss(0.016, 0.03, dn), cap = vulva || dn < 0.014 ? 1.6 : 1.0;
+      col = base.map((v, k) => Math.max(0, Math.min(255, v * (1 + (Math.min(cap, Math.max(0.45, nc[k] / Math.max(1, low[k]))) - 1) * kD))));
     }
     else { const det = nodeCol(c, baseTris, low), base = [0, 1, 2].map((k) => (bw[0] * fill[ids[0] * 3 + k] + bw[1] * fill[ids[1] * 3 + k] + bw[2] * fill[ids[2] * 3 + k]) / sw); col = base.map((v, k) => Math.min(255, v * det[k])); }
     for (let k = 0; k < 3; k++) px[o + k] = Math.round(px[o + k] + (col[k] - px[o + k]) * wt);
