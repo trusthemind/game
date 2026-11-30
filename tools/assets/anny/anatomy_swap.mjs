@@ -151,7 +151,11 @@ function similarity(P, Q) {
   let hair = 0;
   for (let t = 0; t < keep.length; t += 3) { if (hairy(t)) { hair++; continue; } body.push(keep[t], keep[t + 1], keep[t + 2]); }
   console.log(`model: ${hair} triangles of hair left out by colour`);
-  N.ix = Uint32Array.from(body);
+  // (Not out of the mesh: the fit uses all of it, hair and all (left out, the shaded skin went with it and the fit
+  // slipped 9 mm); only what is drawn and coloured from leaves it out.)
+  N.hairFree = new Set();
+  for (let t = 0; t < body.length; t += 3) N.hairFree.add(body[t] + '_' + body[t + 1] + '_' + body[t + 2]);
+  N.ix = Uint32Array.from(keep);
 }
 // The model's triangles in the region (its arms apart: in a T pose they cross the trunk's level).
 const nTris = [];
@@ -190,6 +194,11 @@ if (sex === 'm') {
     else baseTris.push(...v);
   }
   console.log(`genitals: ${gTris.length / 3} triangles of the model's penis and scrotum (in front of ${(zFront * 100).toFixed(1)} cm)`);
+}
+{
+  const b2 = [];
+  for (let t = 0; t < baseTris.length; t += 3) if (N.hairFree.has(baseTris[t] + '_' + baseTris[t + 1] + '_' + baseTris[t + 2])) b2.push(baseTris[t], baseTris[t + 1], baseTris[t + 2]);
+  baseTris = b2;
 }
 const gBase = grid(NP, baseTris), gAll = grid(NP, nTris);
 
