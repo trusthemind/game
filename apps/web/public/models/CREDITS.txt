@@ -280,3 +280,9 @@ greyscaled for tinting, resized; geometry unchanged):
     of the nearest Anny skin as fitted to them; tools/assets/anny/ref_body.mjs), a whole model (look.model); and
     human_f_ref.glb, human_m_ref.glb: the same as the game's default bodies (taken back to the Anny rig's rest
     pose through their skinning, bound like Anny's skin; the grey underwear marked by alpha for the skin shader).
+
+The 'nude (adults only)' setting's body — CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/). Simplified, skinned
+to the game's (Anny) skeleton by an OpenSculptBoy fit (tools/assets/anny/prep_ref.mjs, ref_body.mjs --nude), texture
+resized to WebP:
+  human_f_nude.glb — "Nora" by jamray747
+                     https://sketchfab.com/3d-models/nora-859155c385f04cbfb947449be2be021a

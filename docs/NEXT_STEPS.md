@@ -189,6 +189,14 @@ Left:
   reference's cloth in the normal map are taken out. Left: a slight shade on the man's lower belly (its shape:
   the mesh still has the reference's shorts in it; smoothing it or swapping in the parametric body looked worse);
   the bra's top edge follows the baked one (a little wavy).
+- The 'nude' setting's bodies are nude 3D references (owner, 2026-11-30: from Sketchfab, CC BY): human_f_nude.glb
+  is "Nora" (jamray747). The source goes through tools/assets/anny/prep_ref.mjs (bake, atlas, simplify, ground,
+  smooth normals, lit material), an OpenSculptBoy fit with landmarks in appearance.json (face points picked on an
+  orthographic grid render and raycast onto the skin, joint centres from mesh slices: without them the fit
+  pitched the head and slid the neck), then ref_body.mjs --nude. Stretch in the idle p98 1.31, worst 1.67 at the
+  right armpit. assets.ts NUDE_BODIES lists the sexes that have one; the man still falls back to Anny's nude.
+  Left: a male nude reference. Rejected: cdwhite's "Male Nude" (scan texture with holes, black face, hand on the
+  hip), "Male By William" (MakeHuman export, barely any genitals, a scowl); grey base meshes have no skin.
 - The e2e smoke test fails before and after this change: the character editor opens after "Start" and covers
   "Deploy" (Save it first).
 

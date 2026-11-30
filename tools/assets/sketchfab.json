@@ -768,5 +768,35 @@
   "uid": "3aaaf5c42dae43a1bd1ca447964f65b8",
   "slug": "cl_andrew",
   "use": "clothing: white shirt, white trainers (plainclothes set)"
+ },
+ {
+  "uid": "859155c385f04cbfb947449be2be021a",
+  "slug": "body_f_nora",
+  "use": "nude body reference (female), CC BY"
+ },
+ {
+  "uid": "8423980e6f21454cbb6d4974c01609a6",
+  "slug": "body_f_gloria",
+  "use": "nude body reference (female), CC BY"
+ },
+ {
+  "uid": "aae20f07f4b64b0cab906da0cb82cd74",
+  "slug": "body_f_susi",
+  "use": "nude body reference (female), CC BY"
+ },
+ {
+  "uid": "ee8c66aabd4245a9bee45382741a79f6",
+  "slug": "body_f_meli",
+  "use": "nude body reference (female), CC BY"
+ },
+ {
+  "uid": "dae198ff91864d2ebccf3fc78a695a68",
+  "slug": "body_m_nude",
+  "use": "nude body reference (male), CC BY"
+ },
+ {
+  "uid": "e4f5c6ce797144d8bab3458129cd2e9e",
+  "slug": "body_m_william",
+  "use": "nude body reference (male), CC BY"
  }
 ]

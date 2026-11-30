@@ -7,7 +7,7 @@
 //    points: ~7 mm median), each vertex takes the skin weights of the 3 nearest Anny skin vertices (by distance);
 //  - bound to Anny's skeleton in that pose; the bones renamed to the game's (build_human.mjs RENAME).
 //
-//   node tools/assets/anny/ref_body.mjs <replica.glb> <opensculptboy export with the pose clip.glb> apps/web/public/models/bodies/ref_<sex>.glb [apps/web/public/models/human_<sex>_ref.glb]
+//   node tools/assets/anny/ref_body.mjs <replica.glb> <opensculptboy export with the pose clip.glb> apps/web/public/models/bodies/ref_<sex>.glb [apps/web/public/models/human_<sex>_ref.glb] [--nude]
 // The 4th: the same as the game's body (Anny's rig at rest, its skin mesh named `body`), the default one.
 import fs from 'node:fs';
 import http from 'node:http';
@@ -20,7 +20,10 @@ import { chromium } from 'playwright';
 import sharp from 'sharp';
 import { RENAME } from './build_human.mjs';
 
-const [refPath, annyPath, outPath] = process.argv.slice(2).map((p) => path.resolve(p));
+// --nude: a body with no underwear in its colour map (a nude reference): nothing marked as cloth.
+const NUDE = process.argv.includes('--nude');
+const ARGS = process.argv.filter((a) => a !== '--nude');
+const [refPath, annyPath, outPath] = ARGS.slice(2).map((p) => path.resolve(p));
 const repo = path.resolve(new URL('../../..', import.meta.url).pathname);
 await MeshoptEncoder.ready;
 await MeshoptSimplifier.ready;
@@ -50,7 +53,12 @@ const n = skin.geometry.attributes.position.count;
 const ap = new Float32Array(n * 3), p = new THREE.Vector3();
 for (let i = 0; i < n; i++) { skin.getVertexPosition(i, p); p.applyMatrix4(skin.matrixWorld); ap.set([p.x, p.y, p.z], i * 3); }
 let tm; T.scene.traverse((o) => { if (o.isMesh) tm = o; }); T.scene.updateMatrixWorld(true);
+// (An unlit reference, as some Sketchfab ones: the game body is lit, a standard material with its colour map.)
+if (!tm.material.isMeshStandardMaterial) tm.material = new THREE.MeshStandardMaterial({ map: tm.material.map, roughness: 0.6, name: tm.material.name });
 const geo = tm.geometry.clone(); geo.applyMatrix4(tm.matrixWorld);
+// (The game's hair and fit code read the body's normals: smooth ones where the reference has none.)
+window.__hadNormals = !!geo.attributes.normal;
+if (!geo.attributes.normal) geo.computeVertexNormals();
 const tp = geo.attributes.position;
 // Grid over Anny's posed skin.
 const G = 0.03, grid = new Map(), key = (x, y, z) => Math.floor(x / G) + ',' + Math.floor(y / G) + ',' + Math.floor(z / G);
@@ -174,7 +182,7 @@ sk.calculateInverses();
 mesh.bind(sk, new THREE.Matrix4());
 const glb = await new GLTFExporter().parseAsync(A.scene, { binary: true, animations: [] });
 const b = new Uint8Array(glb); let s = ''; for (let i = 0; i < b.length; i += 0x8000) s += String.fromCharCode(...b.subarray(i, i + 0x8000));
-window.__out = { glb: btoa(s), humanGlb, offset: off.toArray().map((x) => +x.toFixed(4)), median: +(dists[dists.length >> 1] * 1000).toFixed(1), p95: +(dists[Math.floor(dists.length * 0.95)] * 1000).toFixed(1) };
+window.__out = { hadNormals: window.__hadNormals, glb: btoa(s), humanGlb, offset: off.toArray().map((x) => +x.toFixed(4)), median: +(dists[dists.length >> 1] * 1000).toFixed(1), p95: +(dists[Math.floor(dists.length * 0.95)] * 1000).toFixed(1) };
 </script>`;
 const server = http.createServer((req, res) => {
   const url = decodeURIComponent(req.url.split('?')[0]);
@@ -191,6 +199,7 @@ tab.on('pageerror', (e) => console.error('page:', e.message));
 await tab.goto(`http://127.0.0.1:${server.address().port}/`);
 await tab.waitForFunction(() => window.__out, null, { timeout: 600000, polling: 1000 });
 const out = await tab.evaluate(() => window.__out);
+if (!out.hadNormals) console.log("(the reference had no normals: smooth ones computed)");
 await browser.close();
 server.close();
 
@@ -212,7 +221,7 @@ await io.write(outPath, doc);
 
 // The game body (4th argument): renamed, the grey underwear in its colour map marked by alpha 128 (the skin shader
 // leaves it untinted: render/character.ts), packed.
-const humanPath = process.argv[5] && path.resolve(process.argv[5]);
+const humanPath = ARGS[5] && path.resolve(ARGS[5]);
 if (humanPath) {
   const hd = await io.readBinary(Buffer.from(out.humanGlb, 'base64'));
   for (const nd of hd.getRoot().listNodes()) { const to = RENAME[nd.getName()] ?? SAN[nd.getName()]; if (to) nd.setName(to); }
@@ -222,7 +231,7 @@ if (humanPath) {
   const mean = [0, 0, 0]; let nm = 0;
   for (let i = 0; i < data.length; i += 4) {
     const r = data[i], g = data[i + 1], b2 = data[i + 2], mx = Math.max(r, g, b2), mn = Math.min(r, g, b2);
-    if (mx > 60 && (mx - mn) / mx < 0.12) (data[i + 3] = 128), marked++;
+    if (!NUDE && mx > 60 && (mx - mn) / mx < 0.12) (data[i + 3] = 128), marked++;
     else if (r - b2 > 25 && mx > 70) (mean[0] += r, mean[1] += g, mean[2] += b2, nm++);
   }
   t.setImage(new Uint8Array(await sharp(data, { raw: info }).png().toBuffer())).setMimeType('image/png');

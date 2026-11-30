@@ -144,3 +144,9 @@
 "Andrew - LOD Man character" by Egunoff (https://sketchfab.com/3d-models/andrew-lod-man-character-3aaaf5c42dae43a1bd1ca447964f65b8) — CC BY 4.0 — clothing: white shirt, white trainers (plainclothes set)
 "Generic Man" by Scanlab Photogrammetry Inc. (https://sketchfab.com/3d-models/generic-man-9b4527d4bc524c31bed48054f0c04b71) — CC BY 4.0 — reference only: body shape of the MPFB male base (human_m.glb) derived from this scan (fit_scan.py); scan mesh / textures not shipped
 "Generic Woman" by Scanlab Photogrammetry Inc. (https://sketchfab.com/3d-models/generic-woman-ff5571cf3b484f4385c305e0cd70ad21) — CC BY 4.0 — reference only: body shape of the MPFB female base (human_f.glb) derived from this scan (fit_scan.py); scan mesh / textures not shipped
+"Nora" by jamray747 (https://sketchfab.com/3d-models/nora-859155c385f04cbfb947449be2be021a) — CC BY 4.0 — nude body reference (female), CC BY
+"Gloria" by jamray747 (https://sketchfab.com/3d-models/gloria-8423980e6f21454cbb6d4974c01609a6) — CC BY 4.0 — nude body reference (female), CC BY
+"Susi" by jamray747 (https://sketchfab.com/3d-models/susi-aae20f07f4b64b0cab906da0cb82cd74) — CC BY 4.0 — nude body reference (female), CC BY
+"Meli" by jamray747 (https://sketchfab.com/3d-models/meli-ee8c66aabd4245a9bee45382741a79f6) — CC BY 4.0 — nude body reference (female), CC BY
+"Male Nude" by cdwhite (https://sketchfab.com/3d-models/male-nude-dae198ff91864d2ebccf3fc78a695a68) — CC BY 4.0 — nude body reference (male), CC BY
+"Male By William" by Williamjohnsindis (https://sketchfab.com/3d-models/male-by-william-e4f5c6ce797144d8bab3458129cd2e9e) — CC BY 4.0 — nude body reference (male), CC BY

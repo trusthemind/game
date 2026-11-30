@@ -49,8 +49,10 @@ export function pelvisRetarget(body: THREE.SkinnedMesh, sex: 'm' | 'f'): [number
 
 /** Clone a modelled human body (own skeleton per instance). Null when the pack isn't available. */
 export function cloneHuman(lib: AssetLibrary, sex: 'm' | 'f'): HumanParts | null {
-  // The reference bodies by default; Anny's (underwear and anatomy of their own) with the 'nude' setting.
-  const ref = nudity() === 'nude' ? null : sex === 'f' ? lib.humanRefF : lib.humanRefM;
+  // The reference bodies by default; with the 'nude' setting the nude references (human_<sex>_nude.glb), else
+  // Anny's (underwear and anatomy of their own).
+  const nude = nudity() === 'nude';
+  const ref = nude ? (sex === 'f' ? lib.humanNudeF : lib.humanNudeM) : sex === 'f' ? lib.humanRefF : lib.humanRefM;
   const src = ref ?? (sex === 'f' ? lib.humanF : lib.humanM);
   if (!src) return null;
   // Face identities are baked on the CPU (faceIdentity.ts): their morph targets off the source, once.
@@ -73,7 +75,8 @@ export function cloneHuman(lib: AssetLibrary, sex: 'm' | 'f'): HumanParts | null
     rest.find((m) => m.name === 'body') ??
     byMat(/Superhero/) ??
     [...rest].sort((a, b) => b.geometry.attributes.position!.count - a.geometry.attributes.position!.count)[0]!;
-  if (ref) body.material && (((body.material as THREE.Material).userData.refBody = true));
+  // (Its skin's mean colour, which skin tones are taken relative to: character.ts TEX_SKIN_REF / TEX_SKIN_NUDE.)
+  if (ref && body.material) (body.material as THREE.Material).userData.refBody = nude ? 'nude' : true;
   for (const m of anatomy) m.visible = false;
   // The Anny bodies' eye shells: an opaque conjunctiva over the whole eyeball (white eyes, no iris in
   // the game's light) and a clear cornea; the eyeball's own wet material is enough.
