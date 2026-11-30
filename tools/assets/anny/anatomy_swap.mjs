@@ -416,10 +416,13 @@ if (nipples.length) {
     for (let i = 0; i < nN; i++) { const x = NP[i * 3] * side, y = NP[i * 3 + 1]; if (x > 0.02 && x < 0.18 && Math.abs(y - q[1]) < 0.08) zMax = Math.max(zMax, NP[i * 3 + 2]); }
     for (let i = 0; i < nN; i++) {
       const x = NP[i * 3] * side, y = NP[i * 3 + 1], z = NP[i * 3 + 2];
-      if (!(x > 0.02 && x < 0.18 && Math.abs(y - q[1]) < 0.08 && z > zMax - 0.035)) continue;
+      if (!(x > 0.02 && x < 0.18 && Math.abs(y - q[1]) < 0.08 && z > zMax - 0.02)) continue;
       const c = texel(N.img.data, NW, NH, N.uv[i * 2], N.uv[i * 2 + 1]);
-      L.push([(c[0] - c[1]) / Math.max(1, c[0]), [NP[i * 3], y, z]]);
+      L.push([(c[0] - c[1]) / Math.max(1, c[0]), [NP[i * 3], y, z], c[0] + c[1] + c[2]]);
     }
+    // (Pink, not dark: the shade under the breast is reddish too. The lighter half only.)
+    const lum = L.map((e) => e[2]).sort((a, b) => a - b), mid = lum[lum.length >> 1] ?? 0;
+    L.splice(0, L.length, ...L.filter((e) => e[2] >= mid * 0.85));
     L.sort((a, b) => b[0] - a[0]);
     const top = L.slice(0, Math.max(3, Math.floor(L.length * 0.03)));
     if (top.length) for (let k = 0; k < 3; k++) q[k] = top.reduce((s2, e) => s2 + e[1][k], 0) / top.length;
