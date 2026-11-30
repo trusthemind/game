@@ -142,8 +142,9 @@ function similarity(P, Q) {
   const big = [...size.entries()].sort((a, b) => b[1] - a[1])[0][0], keep = [];
   for (let t = 0; t < N.ix.length; t += 3) if (find(node(N.ix[t])) === big) keep.push(N.ix[t], N.ix[t + 1], N.ix[t + 2]);
   console.log(`model: its body ${keep.length / 3} of ${N.ix.length / 3} triangles (${size.size} pieces; the rest, its hair and such, left out)`);
-  // (Hair in one mesh with the body, as Gloria's: by its colour, yellower than skin, green over red above 0.8.)
-  const hairy = (t) => { const c = [0, 1, 2].map((k) => keep[t + k]); let h = 0; for (const i of c) { const col = texel(N.img.data, NW, NH, N.uv[i * 2], N.uv[i * 2 + 1]); if (col[1] / Math.max(1, col[0]) > 0.8 || Math.max(...col) < 45) h++; } return h >= 2; };
+  // (Hair in one mesh with the body, as Gloria's: by its colour, measured on her: blue over red ~0.5 in the hair,
+  // ~0.7-0.76 on the skin; green over red is the same in both.)
+  const hairy = (t) => { const c = [0, 1, 2].map((k) => keep[t + k]); let h = 0; for (const i of c) { const col = texel(N.img.data, NW, NH, N.uv[i * 2], N.uv[i * 2 + 1]); if (col[2] / Math.max(1, col[0]) < 0.58) h++; } return h >= 2; };
   const body = [];
   let hair = 0;
   for (let t = 0; t < keep.length; t += 3) { if (hairy(t)) { hair++; continue; } body.push(keep[t], keep[t + 1], keep[t + 2]); }
