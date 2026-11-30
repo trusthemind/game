@@ -144,7 +144,9 @@ function similarity(P, Q) {
   console.log(`model: its body ${keep.length / 3} of ${N.ix.length / 3} triangles (${size.size} pieces; the rest, its hair and such, left out)`);
   // (Hair in one mesh with the body, as Gloria's: by its colour, measured on her: blue over red ~0.5 in the hair,
   // ~0.7-0.76 on the skin; green over red is the same in both.)
-  const hairy = (t) => { const c = [0, 1, 2].map((k) => keep[t + k]); let h = 0; for (const i of c) { const col = texel(N.img.data, NW, NH, N.uv[i * 2], N.uv[i * 2 + 1]); if (col[2] / Math.max(1, col[0]) < 0.58) h++; } return h >= 2; };
+  // (Only over the bust's middle: her hair falls no lower; under it, the shaded skin reads as hair.)
+  const hairY = (() => { let lo = Infinity, hi = -Infinity; for (let i = 0; i < nN; i++) { lo = Math.min(lo, N.pos[i * 3 + 1]); hi = Math.max(hi, N.pos[i * 3 + 1]); } return lo + (hi - lo) * 0.72; })();
+  const hairy = (t) => { const c = [0, 1, 2].map((k) => keep[t + k]); let h = 0; for (const i of c) { const col = texel(N.img.data, NW, NH, N.uv[i * 2], N.uv[i * 2 + 1]); if (col[2] / Math.max(1, col[0]) < 0.55 && N.pos[i * 3 + 1] > hairY) h++; } return h >= 2; };
   const body = [];
   let hair = 0;
   for (let t = 0; t < keep.length; t += 3) { if (hairy(t)) { hair++; continue; } body.push(keep[t], keep[t + 1], keep[t + 2]); }
@@ -202,6 +204,7 @@ for (let t = 0; t < R.ix.length; t += 3) {
 for (const g of same.values()) { const sum = [0, 1, 2].map((k) => g.reduce((s2, i) => s2 + RN[i * 3 + k], 0)); for (const i of g) RN.set(sum, i * 3); }
 const rN = (i) => { const n = [RN[i * 3], RN[i * 3 + 1], RN[i * 3 + 2]], l = Math.hypot(...n) || 1; return n.map((v) => v / l); };
 // 4. The reference's underwear drawn onto the model's surface (by W, its edge blending).
+const FULL = process.env.INWARD !== '1';
 const OUT = Float32Array.from(R.pos);
 let drawn = 0;
 for (let i = 0; i < nR; i++) {
@@ -210,7 +213,8 @@ for (let i = 0; i < nR; i++) {
   if (!c || c.d > 0.05) continue;
   // (Inward only, the fabric's thickness taken off, but where the model's shape is the point: the breasts and the
   // crotch. Drawn out as well, the hips took the model's wider ones: a step at the hem.)
-  const shape = (sex === 'f' && p[1] > hipY + 0.15) || (Math.abs(p[0]) < 0.07 && p[1] < hipY - 0.02 && p[1] > hipY - 0.3);
+  // (All the way where the region is whole (W 1): the fabric's ragged hem is modelled, spikes that inward only left.)
+  const shape = FULL ? W[i] >= 1 : (sex === 'f' && p[1] > hipY + 0.15) || (Math.abs(p[0]) < 0.07 && p[1] < hipY - 0.02 && p[1] > hipY - 0.3);
   const d = [0, 1, 2].map((k) => c.q[k] - p[k]), n = rN(i), dn = d[0] * n[0] + d[1] * n[1] + d[2] * n[2];
   const mv = shape || dn < 0 ? d : d.map((v, k) => v - n[k] * dn);
   for (let k = 0; k < 3; k++) OUT[i * 3 + k] = p[k] + (shape || dn < 0 ? mv[k] : 0) * W[i];
