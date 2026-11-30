@@ -130,6 +130,20 @@ function similarity(P, Q) {
   const s = Math.min(1.03 / total.s, Math.max(0.97 / total.s, tr / vp)), t = [0, 1, 2].map((a) => mq[a] - s * (Rm[a][0] * mp[0] + Rm[a][1] * mp[1] + Rm[a][2] * mp[2]));
   return { s, Rm, t, f: (p) => [0, 1, 2].map((a) => s * (Rm[a][0] * p[0] + Rm[a][1] * p[1] + Rm[a][2] * p[2]) + t[a]) };
 }
+// The model's body alone: its largest connected piece (by position), not its hair (Gloria's long locks lie over
+// her breasts and shoulders: dark streaks and a blond shoulder once drawn onto ours).
+{
+  const key = (i) => [0, 1, 2].map((a) => Math.round(N.pos[i * 3 + a] * 1e5)).join(','), id = new Map(), par = [];
+  const node = (i) => { const k = key(i); if (!id.has(k)) { id.set(k, par.length); par.push(par.length); } return id.get(k); };
+  const find = (a) => { while (par[a] !== a) { par[a] = par[par[a]]; a = par[a]; } return a; };
+  for (let t = 0; t < N.ix.length; t += 3) { const a = find(node(N.ix[t])); for (const v of [N.ix[t + 1], N.ix[t + 2]]) { const b = find(node(v)); if (a !== b) par[b] = a; } }
+  const size = new Map();
+  for (let t = 0; t < N.ix.length; t += 3) { const r = find(node(N.ix[t])); size.set(r, (size.get(r) ?? 0) + 1); }
+  const big = [...size.entries()].sort((a, b) => b[1] - a[1])[0][0], keep = [];
+  for (let t = 0; t < N.ix.length; t += 3) if (find(node(N.ix[t])) === big) keep.push(N.ix[t], N.ix[t + 1], N.ix[t + 2]);
+  console.log(`model: its body ${keep.length / 3} of ${N.ix.length / 3} triangles (${size.size} pieces; the rest, its hair and such, left out)`);
+  N.ix = Uint32Array.from(keep);
+}
 // The model's triangles in the region (its arms apart: in a T pose they cross the trunk's level).
 const nTris = [];
 for (let t = 0; t < N.ix.length; t += 3) if ([0, 1, 2].every((k) => { const o = N.ix[t + k] * 3; return N.pos[o + 1] > yLo - 0.1 && N.pos[o + 1] < yHi + 0.1 && Math.abs(N.pos[o]) < xMax + 0.08; })) nTris.push(N.ix[t], N.ix[t + 1], N.ix[t + 2]);
