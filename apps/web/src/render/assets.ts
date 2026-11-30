@@ -129,7 +129,7 @@ const HUMAN_SUFFIX = ANNY_SKELETON ? '_anny' : /[?&]body=ubc(&|#|$)/.test(HREF) 
 /** The old UBC bodies are loaded: they have no face identities. */
 export const UBC_BODIES = HUMAN_SUFFIX === '_ubc';
 /** The sexes with a nude 3D reference body (human_<sex>_nude.glb). */
-const NUDE_BODIES: ('m' | 'f')[] = ['f'];
+const NUDE_BODIES: ('m' | 'f')[] = ['m', 'f'];
 
 export function loadAssets(onProgress?: (p: number) => void): Promise<AssetLibrary> {
   if (pending) return pending;

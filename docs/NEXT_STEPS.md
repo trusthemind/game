@@ -194,9 +194,12 @@ Left:
   smooth normals, lit material), an OpenSculptBoy fit with landmarks in appearance.json (face points picked on an
   orthographic grid render and raycast onto the skin, joint centres from mesh slices: without them the fit
   pitched the head and slid the neck), then ref_body.mjs --nude. Stretch in the idle p98 1.31, worst 1.67 at the
-  right armpit. assets.ts NUDE_BODIES lists the sexes that have one; the man still falls back to Anny's nude.
-  Left: a male nude reference. Rejected: cdwhite's "Male Nude" (scan texture with holes, black face, hand on the
-  hip), "Male By William" (MakeHuman export, barely any genitals, a scowl); grey base meshes have no skin.
+  right armpit. human_m_nude.glb is "Male Bodybuilder ... TS4" (SketchFabFan; DROP='^material$' for its backdrop,
+  prep_ref now strips every model's gloss map: matte skin): stretch p98 1.45, worst 3.2 on a few right-armpit edges
+  (arms down they fold away; landmark shoulders at +-0.205, 1.45). assets.ts NUDE_BODIES lists the sexes that have
+  one. Rejected: cdwhite's "Male Nude" (scan texture with holes, black face, hand on the hip), "Male By William"
+  (MakeHuman export, barely any genitals), "Basemesh Male Nude" (no texture, origin unknown to its uploader).
+  Open: the bodybuilder's face is photo-textured; check it does not resemble a real person.
 - The e2e smoke test fails before and after this change: the character editor opens after "Start" and covers
   "Deploy" (Save it first).
 

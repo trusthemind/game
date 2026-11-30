@@ -55,6 +55,9 @@ for (const m of root.listMaterials()) {
   m.setAlphaMode('OPAQUE');
   // (Unlit, as some Sketchfab models: lit here.)
   m.setExtension('KHR_materials_unlit', null);
+  // (Matte skin, as the game's other bodies: a model's own gloss, an oiled bodybuilder's, goes.)
+  m.setMetallicRoughnessTexture(null).setMetallicFactor(0).setRoughnessFactor(0.6);
+  for (const e of ['KHR_materials_clearcoat', 'KHR_materials_specular', 'KHR_materials_sheen']) m.setExtension(e, null);
   // (Specular-glossiness materials, as old exports: their diffuse map is the colour map.)
   const sg = m.getExtension('KHR_materials_pbrSpecularGlossiness');
   if (sg) {

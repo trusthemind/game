@@ -1129,7 +1129,7 @@ const TEX_SKIN_ANNY = { m: new THREE.Color(0x98725e), f: new THREE.Color(0xa37c6
 /** The reference bodies' (human_<sex>_ref.glb; tools/assets/anny/ref_body.mjs prints them). */
 const TEX_SKIN_REF = { m: new THREE.Color(0xa07965), f: new THREE.Color(0xae8571) };
 /** The nude reference bodies' (human_<sex>_nude.glb; the same tool, --nude). */
-const TEX_SKIN_NUDE = { m: new THREE.Color(0xa07965), f: new THREE.Color(0xba9062) };
+const TEX_SKIN_NUDE = { m: new THREE.Color(0xa97960), f: new THREE.Color(0xba9062) };
 /** The face identities' eyes and brows (faceIdentity.ts); the Anny bodies keep their own (their face morphs mark
  * their materials as identity ones, and the identity atlas is laid out for the MPFB eyes). */
 const idTexMat: typeof identityTexturedMaterial = (kind, sex, mix, src) => (ANNY_SKELETON ? src : identityTexturedMaterial(kind, sex, mix, src));

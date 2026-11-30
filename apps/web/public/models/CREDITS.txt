@@ -286,3 +286,6 @@ to the game's (Anny) skeleton by an OpenSculptBoy fit (tools/assets/anny/prep_re
 resized to WebP:
   human_f_nude.glb — "Nora" by jamray747
                      https://sketchfab.com/3d-models/nora-859155c385f04cbfb947449be2be021a
+  human_m_nude.glb — "Male Bodybuilder project - body replacement TS4" by SketchFabFan (its backdrop plane
+                     dropped, its gloss map removed: matte skin)
+                     https://sketchfab.com/3d-models/male-bodybuilder-project-body-replacement-ts4-77cdb759991f4701a097a1c7a15f2239
