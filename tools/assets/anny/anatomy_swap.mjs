@@ -359,7 +359,7 @@ const nodeCol = (c, tris, low) => {
   // patches and its own baked light stay out.)
   return [0, 1, 2].map((k) => Math.min(1.04, Math.max(0.55, 0.7 * l + 0.3 * (col[k] / Math.max(1, low[k])))));
 };
-const px = Buffer.from(R.img.data), done = new Uint8Array(RW * RH);
+const px = Buffer.from(R.img.data), done = new Uint8Array(RW * RH), wtMap = new Float32Array(RW * RH);
 let baked = 0;
 for (let t = 0; t < R.ix.length; t += 3) {
   const ids = [R.ix[t], R.ix[t + 1], R.ix[t + 2]];
@@ -398,11 +398,32 @@ for (let t = 0; t < R.ix.length; t += 3) {
     else { const det = nodeCol(c, baseTris, low), base = [0, 1, 2].map((k) => (bw[0] * fill[ids[0] * 3 + k] + bw[1] * fill[ids[1] * 3 + k] + bw[2] * fill[ids[2] * 3 + k]) / sw); col = base.map((v, k) => Math.min(255, v * det[k])); }
     for (let k = 0; k < 3; k++) px[o + k] = Math.round(px[o + k] + (col[k] - px[o + k]) * wt);
     done[y * RW + x] = 1;
+    wtMap[y * RW + x] = wt;
     baked++;
   }
 }
 console.log(`map: ${baked} texels of the underwear taken from the model's skin`);
 
+// The normal map (the reference's) flattened under the old underwear, by the same weight: it carries the fabric's
+// relief, its hems and folds, which the game's light drew as ridges across the bare skin.
+{
+  const nt = R.p.getMaterial().getNormalTexture();
+  if (nt) {
+    const ni = await sharp(Buffer.from(nt.getImage())).removeAlpha().raw().toBuffer({ resolveWithObject: true });
+    const NWx = ni.info.width, NHx = ni.info.height, nd = ni.data;
+    let flat = 0;
+    for (let y = 0; y < NHx; y++) for (let x = 0; x < NWx; x++) {
+      const w = wtMap[Math.min(RH - 1, Math.floor(((y + 0.5) / NHx) * RH)) * RW + Math.min(RW - 1, Math.floor(((x + 0.5) / NWx) * RW))];
+      if (!w) continue;
+      const o = (y * NWx + x) * 3;
+      nd[o] = Math.round(nd[o] + (128 - nd[o]) * w); nd[o + 1] = Math.round(nd[o + 1] + (128 - nd[o + 1]) * w); nd[o + 2] = Math.round(nd[o + 2] + (255 - nd[o + 2]) * w);
+      flat++;
+    }
+    // (The map's own size; a penis tile is added under the colour map only: the normal map's v is rescaled with it.)
+    R.normalFlat = { data: nd, w: NWx, h: NHx };
+    console.log(`normal map: ${flat} texels flattened under the old underwear`);
+  }
+}
 // The map's gutters (between its uv islands: the old fabric's grey and black there) filled from the islands' edges:
 // the game's smaller mips pulled them in as light lines along the old hems, where the islands meet.
 {
@@ -564,6 +585,11 @@ for (const sem of R.p.listSemantics()) if (!['POSITION', 'NORMAL', 'TEXCOORD_0']
 R.p.setIndices(R.doc.createAccessor().setType('SCALAR').setArray(Uint32Array.from(IX)).setBuffer(R.p.getAttribute('POSITION').getBuffer()));
 const all = tileBuf ? Buffer.concat([px, tileBuf]) : px;
 R.tex.setImage(new Uint8Array(await sharp(all, { raw: { width: RW, height: RH + TH, channels: 3 } }).png().toBuffer())).setMimeType('image/png');
+if (R.normalFlat) {
+  const { data, w, h } = R.normalFlat, extra = Math.round((TH / RH) * h), ext = Buffer.alloc(w * extra * 3);
+  for (let k = 0; k < ext.length; k += 3) (ext[k] = 128), (ext[k + 1] = 128), (ext[k + 2] = 255);
+  R.p.getMaterial().getNormalTexture().setImage(new Uint8Array(await sharp(Buffer.concat([data, ext]), { raw: { width: w, height: h + extra, channels: 3 } }).png().toBuffer())).setMimeType('image/png');
+}
 fs.mkdirSync(outDir, { recursive: true });
 await io.write(path.join(outDir, 'replica.glb'), R.doc);
 fs.writeFileSync(path.join(outDir, 'appearance.json'), JSON.stringify(R.app));
