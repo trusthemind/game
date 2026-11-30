@@ -407,9 +407,26 @@ let TH = 0, tileBuf = null;
 // across its radius) and the nipple on it (5 mm out, 4.5 mm round, its tip rounded), a piece of their own over the
 // skin, sunk 1.8 mm into it at its rim so it grows out of it; its uvs the skin's under each point (the same texels).
 if (nipples.length) {
+  // (Each at its areola's middle on our map: the pinkest, darkest texels within 5 cm of the breast's most forward
+  // point, their centroid; the forward point alone missed it by a centimetre or two.)
+  for (const q of nipples) {
+    const L = [];
+    for (let i = 0; i < nR; i++) {
+      const p = [OUT[i * 3], OUT[i * 3 + 1], OUT[i * 3 + 2]];
+      if (Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]) > 0.05) continue;
+      const u = R.uv[i * 2], v = R.uv[i * 2 + 1], x = Math.min(RW - 1, Math.floor((u - Math.floor(u)) * RW)), y = Math.min(RH - 1, Math.floor((v - Math.floor(v)) * RH)), o = (y * RW + x) * 3;
+      const c = [px[o], px[o + 1], px[o + 2]];
+      L.push([(c[0] - c[1]) / Math.max(1, c[0]) + (255 - c[0]) / 600, p]);
+    }
+    L.sort((a, b) => b[0] - a[0]);
+    const top = L.slice(0, Math.max(3, Math.floor(L.length * 0.06)));
+    if (top.length) for (let k = 0; k < 3; k++) q[k] = top.reduce((s2, e) => s2 + e[1][k], 0) / top.length;
+  }
+  console.log(`nipples at the areolae: ${nipples.map((p) => p.map((v) => v.toFixed(3)).join(',')).join(' / ')}`);
   const gR = grid(OUT, Array.from(R.ix));
-  const RA = 0.018, HA = 0.0025, RN = 0.0045, HN = 0.005, NRG = 14, NSEG = 32;
-  const height = (r) => { const a = HA * (1 - (r / RA) ** 2) ** 2, nip = r < RN * 1.4 ? HN * Math.sqrt(Math.max(0, 1 - (r / (RN * 1.4)) ** 2.4)) : 0; return Math.max(a, nip * 0.85 + a) - 0.0018 * (r / RA) ** 4; };
+  const RA = 0.02, HA = 0.002, RN = 0.005, HN = 0.0038, NRG = 16, NSEG = 32;
+  // (A soft profile: the nipple's flank flows into the areola, no step at its foot.)
+  const height = (r) => { const a = HA * (1 - (r / RA) ** 2) ** 2, nip = HN * Math.exp(-((r / RN) ** 2.6)); return a + nip - 0.0018 * (r / RA) ** 4; };
   for (const q of nipples) {
     const c0 = closest(OUT, Array.from(R.ix), gR, q, 3);
     if (!c0) continue;
