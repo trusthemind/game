@@ -236,7 +236,8 @@ for (let i = 0; i < nR; i++) {
   // (Inward only, the fabric's thickness taken off, but where the model's shape is the point: the breasts and the
   // crotch. Drawn out as well, the hips took the model's wider ones: a step at the hem.)
   // (All the way where the region is whole (W 1): the fabric's ragged hem is modelled, spikes that inward only left.)
-  const shape = FULL ? W[i] >= 1 : (sex === 'f' && p[1] > hipY + 0.15) || (Math.abs(p[0]) < 0.07 && p[1] < hipY - 0.02 && p[1] > hipY - 0.3);
+  // (Otherwise our shape, the model's only over the vulva / crotch's middle: the breasts are ours, as the reference.)
+  const shape = FULL ? W[i] >= 1 : Math.abs(p[0]) < 0.03 && p[1] < hipY - 0.02 && p[1] > hipY - 0.16;
   const d = [0, 1, 2].map((k) => c.q[k] - p[k]), n = rN(i), dn = d[0] * n[0] + d[1] * n[1] + d[2] * n[2];
   const mv = shape || dn < 0 ? d : d.map((v, k) => v - n[k] * dn);
   for (let k = 0; k < 3; k++) OUT[i * 3 + k] = p[k] + (shape || dn < 0 ? mv[k] : 0) * W[i];
@@ -403,8 +404,10 @@ for (let t = 0; t < R.ix.length; t += 3) {
       // (Round a nipple: full over the areola, fading out to 3 cm, and past the areola only darker, never lighter: the
       // model's breast skin is lighter than ours, a light disc round each.)
       const dn = nipples.length ? Math.min(...nipples.map((q) => Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]))) : Infinity;
-      const vulva = Math.abs(p[0]) < 0.06 && p[1] < hipY - 0.03 && p[1] > hipY - 0.3;
-      const kD = vulva ? 1 : 1 - ss(0.016, 0.03, dn), cap = vulva || dn < 0.014 ? 1.6 : 1.0;
+      // (The vulva alone: 3 cm either side of the middle, 2 to 15 cm under the hip joints' level. Wider, it took the
+      // insides of the thighs, where the model's lighter skin, made up to 1.6x, showed as a white strip.)
+      const vulva = (1 - ss(0.02, 0.032, Math.abs(p[0]))) * ss(hipY - 0.16, hipY - 0.13, p[1]) * (1 - ss(hipY - 0.04, hipY - 0.01, p[1]));
+      const kD = Math.max(vulva, 1 - ss(0.016, 0.03, dn)), cap = dn < 0.014 ? 1.6 : vulva > 0 ? 1.15 : 1.0;
       col = base.map((v, k) => Math.max(0, Math.min(255, v * (1 + (Math.min(cap, Math.max(0.45, nc[k] / Math.max(1, low[k]))) - 1) * kD))));
     }
     else { const det = nodeCol(c, baseTris, low), base = [0, 1, 2].map((k) => (bw[0] * fill[ids[0] * 3 + k] + bw[1] * fill[ids[1] * 3 + k] + bw[2] * fill[ids[2] * 3 + k]) / sw); col = base.map((v, k) => Math.min(255, v * det[k])); }
