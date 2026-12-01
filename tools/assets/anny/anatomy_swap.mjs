@@ -226,7 +226,7 @@ const rN = (i) => { const n = [RN[i * 3], RN[i * 3 + 1], RN[i * 3 + 2]], l = Mat
 // 4. The reference's underwear drawn onto the model's surface (by W, its edge blending).
 // (Owner: stay with the reference. Its own shape, the fabric's thickness taken off (inward only); the model's shape
 // all the way only with FULL=1.)
-const FULL = process.env.FULL === '1';
+const FULL = process.env.FULL === '1', BREAST = Number(process.env.BREAST ?? 0.5), DETAIL = Number(process.env.DETAIL ?? 0.1);
 const OUT = Float32Array.from(R.pos);
 let drawn = 0;
 for (let i = 0; i < nR; i++) {
@@ -240,7 +240,12 @@ for (let i = 0; i < nR; i++) {
   const shape = FULL ? W[i] >= 1 : Math.abs(p[0]) < 0.03 && p[1] < hipY - 0.02 && p[1] > hipY - 0.16;
   const d = [0, 1, 2].map((k) => c.q[k] - p[k]), n = rN(i), dn = d[0] * n[0] + d[1] * n[1] + d[2] * n[2];
   const mv = shape || dn < 0 ? d : d.map((v, k) => v - n[k] * dn);
-  for (let k = 0; k < 3; k++) OUT[i * 3 + k] = p[k] + (shape || dn < 0 ? mv[k] : 0) * W[i];
+  // (Owner: the shape good, the breasts want volume. Out as well over the breasts, part way (BREAST, 0.5) toward the
+  // model's: the sports bra pressed ours flat. Full within 6 cm of a nipple, none past 11 cm, and down to the fold.)
+  const dq = nipples.length ? Math.min(...nipples.map((q) => Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]))) : Infinity;
+  const bw = BREAST * (1 - ss(0.06, 0.11, dq));
+  const out = shape || dn < 0 ? 1 : bw;
+  for (let k = 0; k < 3; k++) OUT[i * 3 + k] = p[k] + (shape || dn < 0 ? mv[k] : d[k]) * out * W[i];
   drawn++;
 }
 // (The displacement smoothed over the region, its shape kept: point by point onto a different mesh it came lumpy.)
@@ -293,6 +298,17 @@ for (let i = 0; i < nR; i++) {
       OUT.set(next);
     }
   }
+}
+// (Any triangle still turned over is turned round: from outside its back showed, a dark wedge under the breast.)
+{
+  let nt = 0;
+  for (let t = 0; t < R.ix.length; t += 3) {
+    if (![0, 1, 2].some((k) => W[R.ix[t + k]])) continue;
+    const f = (P) => { const [a, b, c] = [R.ix[t] * 3, R.ix[t + 1] * 3, R.ix[t + 2] * 3]; const u = [P[b] - P[a], P[b + 1] - P[a + 1], P[b + 2] - P[a + 2]], v = [P[c] - P[a], P[c + 1] - P[a + 1], P[c + 2] - P[a + 2]]; return [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]]; };
+    const a = f(R.pos), b = f(OUT);
+    if (a[0] * b[0] + a[1] * b[1] + a[2] * b[2] < 0) { const x = R.ix[t + 1]; R.ix[t + 1] = R.ix[t + 2]; R.ix[t + 2] = x; nt++; }
+  }
+  console.log(`surface: ${nt} triangles still turned over, turned round`);
 }
 console.log(`surface: ${drawn} vertices of the underwear drawn onto the model's skin`);
 
@@ -408,7 +424,10 @@ for (let t = 0; t < R.ix.length; t += 3) {
       // insides of the thighs, where the model's lighter skin, made up to 1.6x, showed as a white strip.)
       const vulva = (1 - ss(0.02, 0.032, Math.abs(p[0]))) * ss(hipY - 0.16, hipY - 0.13, p[1]) * (1 - ss(hipY - 0.04, hipY - 0.01, p[1]));
       const kD = Math.max(vulva, 1 - ss(0.016, 0.03, dn)), cap = dn < 0.014 ? 1.6 : vulva > 0 ? 1.15 : 1.0;
-      col = base.map((v, k) => Math.max(0, Math.min(255, v * (1 + (Math.min(cap, Math.max(0.45, nc[k] / Math.max(1, low[k]))) - 1) * kD))));
+      // (Owner: the skin's detail. Elsewhere the model's fine grain, its brightness alone and within DETAIL (10%):
+      // its colour and its mottling stay out, the skin isn't flat.)
+      const lm = (c2) => 0.3 * c2[0] + 0.59 * c2[1] + 0.11 * c2[2], gl = Math.min(1 + DETAIL, Math.max(1 - DETAIL, lm(nc) / Math.max(1, lm(low)))) - 1;
+      col = base.map((v, k) => Math.max(0, Math.min(255, v * (1 + (Math.min(cap, Math.max(0.45, nc[k] / Math.max(1, low[k]))) - 1) * kD + gl * (1 - kD)))));
     }
     else { const det = nodeCol(c, baseTris, low), base = [0, 1, 2].map((k) => (bw[0] * fill[ids[0] * 3 + k] + bw[1] * fill[ids[1] * 3 + k] + bw[2] * fill[ids[2] * 3 + k]) / sw); col = base.map((v, k) => Math.min(255, v * det[k])); }
     for (let k = 0; k < 3; k++) px[o + k] = Math.round(px[o + k] + (col[k] - px[o + k]) * wt);
