@@ -226,13 +226,41 @@ const rN = (i) => { const n = [RN[i * 3], RN[i * 3 + 1], RN[i * 3 + 2]], l = Mat
 // 4. The reference's underwear drawn onto the model's surface (by W, its edge blending).
 // (Owner: stay with the reference. Its own shape, the fabric's thickness taken off (inward only); the model's shape
 // all the way only with FULL=1.)
-const FULL = process.env.FULL === '1', BREAST = Number(process.env.BREAST ?? 0.5), DETAIL = Number(process.env.DETAIL ?? 0.1), PORES = Number(process.env.PORES ?? 1);
+const FULL = process.env.FULL === '1', BREAST = Number(process.env.BREAST ?? 0.5), DETAIL = Number(process.env.DETAIL ?? 0.1), PORES = Number(process.env.PORES ?? 1), CLEFT = process.env.CLEFT === '1';
 const OUT = Float32Array.from(R.pos);
-let drawn = 0;
+let drawn = 0, cleft = 0;
+// (A ray from 1 cm out along -n, the model's surface it first meets (Moller-Trumbore over its skin).)
+const rayIn = (p, n) => {
+  const o = p.map((v, k) => v + n[k] * 0.01), dir = n.map((v) => -v);
+  let best = null;
+  for (let t = 0; t < baseTris.length; t += 3) {
+    const a = baseTris[t] * 3, b = baseTris[t + 1] * 3, c2 = baseTris[t + 2] * 3;
+    if (Math.abs(NP[a] - p[0]) > 0.12 || Math.abs(NP[a + 1] - p[1]) > 0.12) continue;
+    const e1 = [NP[b] - NP[a], NP[b + 1] - NP[a + 1], NP[b + 2] - NP[a + 2]], e2 = [NP[c2] - NP[a], NP[c2 + 1] - NP[a + 1], NP[c2 + 2] - NP[a + 2]];
+    const pv = [dir[1] * e2[2] - dir[2] * e2[1], dir[2] * e2[0] - dir[0] * e2[2], dir[0] * e2[1] - dir[1] * e2[0]];
+    const det = e1[0] * pv[0] + e1[1] * pv[1] + e1[2] * pv[2];
+    if (Math.abs(det) < 1e-12) continue;
+    const tv = [o[0] - NP[a], o[1] - NP[a + 1], o[2] - NP[a + 2]], u = (tv[0] * pv[0] + tv[1] * pv[1] + tv[2] * pv[2]) / det;
+    if (u < 0 || u > 1) continue;
+    const qv = [tv[1] * e1[2] - tv[2] * e1[1], tv[2] * e1[0] - tv[0] * e1[2], tv[0] * e1[1] - tv[1] * e1[0]], v = (dir[0] * qv[0] + dir[1] * qv[1] + dir[2] * qv[2]) / det;
+    if (v < 0 || u + v > 1) continue;
+    const d = (e2[0] * qv[0] + e2[1] * qv[1] + e2[2] * qv[2]) / det;
+    if (d > 0 && (!best || d < best.d)) best = { d, q: o.map((x, k) => x + dir[k] * d) };
+  }
+  return best && { t: best.d - 0.01, q: best.q };
+};
 for (let i = 0; i < nR; i++) {
   if (!W[i]) continue;
   const p = [R.pos[i * 3], R.pos[i * 3 + 1], R.pos[i * 3 + 2]], c = closest(NP, baseTris, gBase, p, 4);
   if (!c || c.d > 0.05) continue;
+  // (Between the breasts the bra's front bridged across, 2.7 cm proud of the sternum; the model's closest point there
+  // was on a breast's side, and the bridge stayed, a ledge the light caught. There: the model's skin straight
+  // in along the normal, on the midline alone (2 cm either side; wider, the inner breasts' normals went sideways,
+  // lumps). Off by default (CLEFT=1): the model's breasts meet there, its skin as far forward, no gain.)
+  if (CLEFT && sex === 'f' && Math.abs(p[0]) < 0.02 && nipples.length && p[1] > nipples[0][1] - 0.04 && p[1] < nipples[0][1] + 0.12 && p[2] > 0) {
+    const h = rayIn(p, rN(i));
+    if (h && h.t < 0.06) { c.q = h.q; cleft++; }
+  }
   // (Inward only, the fabric's thickness taken off, but where the model's shape is the point: the breasts and the
   // crotch. Drawn out as well, the hips took the model's wider ones: a step at the hem.)
   // (All the way where the region is whole (W 1): the fabric's ragged hem is modelled, spikes that inward only left.)
@@ -306,16 +334,18 @@ for (let i = 0; i < nR; i++) {
   const f = (P, t) => { const [a, b, c] = [R.ix[t] * 3, R.ix[t + 1] * 3, R.ix[t + 2] * 3]; const u = [P[b] - P[a], P[b + 1] - P[a + 1], P[b + 2] - P[a + 2]], v = [P[c] - P[a], P[c + 1] - P[a + 1], P[c + 2] - P[a + 2]]; return [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]]; };
   for (let pass = 0; pass < 4; pass++) {
     let nt = 0;
+    const bins = new Map();
     for (let t = 0; t < R.ix.length; t += 3) {
       if (![0, 1, 2].some((k) => W[R.ix[t + k]])) continue;
       const a = f(R.pos, t), b = f(OUT, t);
       if (a[0] * b[0] + a[1] * b[1] + a[2] * b[2] >= 0) continue;
       if (Math.hypot(...b) < 1e-12) continue;
       const m = [0, 1, 2].map((k) => (OUT[R.ix[t] * 3 + k] + OUT[R.ix[t + 1] * 3 + k] + OUT[R.ix[t + 2] * 3 + k]) / 3);
+      const key = m.map((v) => (Math.round(v * 25) / 25).toFixed(2)).join(','); bins.set(key, (bins.get(key) ?? 0) + 1);
       for (let j = 0; j < 3; j++) for (const i of grp.get(R.ix[t + j]) ?? [R.ix[t + j]]) OUT.set(m, i * 3);
       nt++;
     }
-    console.log(`surface: ${nt} triangles still turned over, collapsed`);
+    console.log(`surface: pass ${pass}, ${nt} triangles still turned over, collapsed; front: ${[...bins.entries()].filter(([k]) => Number(k.split(',')[2]) > 0.06).sort((x, y) => y[1] - x[1]).slice(0, 5).map(([k, v]) => k + ':' + v).join(' ')}`);
     if (!nt) break;
   }
 }
@@ -332,7 +362,7 @@ for (let i = 0; i < nR; i++) {
   }
   console.log(`surface: ${n} seam points had come apart (worst ${(worst * 1000).toFixed(1)} mm at ${where ? where.map((v) => v.toFixed(2)).join(',') : '-'}), welded`);
 }
-console.log(`surface: ${drawn} vertices of the underwear drawn onto the model's skin`);
+console.log(`surface: ${drawn} vertices of the underwear drawn onto the model's skin (${cleft} between the breasts along their normal)`);
 
 // 5. The colour: the reference's own skin tone (its mean round the region), the model's detail on it (its texel over
 // its blurred map there: nipples, areolae, the vulva and the shading come over, its own tone doesn't), blended by W.

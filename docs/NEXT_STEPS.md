@@ -227,9 +227,12 @@ Left:
   the underwear's vertices drawn onto the placed model, its skin filled from round it, the model's detail on it.
   Woman: in the game (2026-12-01, owner "уже краще"), from "Gloria" (jamray747, CC BY): our shape, the breasts half
   way to hers (BREAST 0.5), her nipples/areolae in relief, her fine grain at +-10% (DETAIL), pores from clean skin
-  in the normal map, leftover folded fringe triangles collapsed, seam copies welded (the arm cracks). Left: the old
-  bra's edge still shows as a darker tone on the left breast and a line at the collarbone (try DETAIL=0 / blend
-  the fill's edge). Man: from the CC0 statue "Jugendlicher Athlet" (noe-3d.at, cf02271d...), its genitals' shape
+  in the normal map, leftover folded fringe triangles collapsed, seam copies welded (the arm cracks). The dark
+  patch outlined by the bra's edge was its roughness map (the fabric's, matte): brought to the skin's (2026-12-01).
+  Left: a small light sliver at the top of the cleft between the breasts, the light on the bra's bridge, which
+  stands 2.5 cm proud there in the reference (Gloria's skin is as far forward, her breasts meet; a ray along the
+  normal, CLEFT=1, gained nothing; relaxing the creases opened a hole). Fix by reshaping the upper chest over
+  ~4 cm above the neckline, not inside the region alone. Man: from the CC0 statue "Jugendlicher Athlet" (noe-3d.at, cf02271d...), its genitals' shape
   in our skin; not started (owner deferred). The man keeps the head_swap body meanwhile. The default (ref) men's
   hands stretch badly when the fingers curl (seen in a close-up, 2026-11-30).
 - The e2e smoke test fails before and after this change: the character editor opens after "Start" and covers
