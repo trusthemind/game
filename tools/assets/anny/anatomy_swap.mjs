@@ -299,16 +299,25 @@ for (let i = 0; i < nR; i++) {
     }
   }
 }
-// (Any triangle still turned over is turned round: from outside its back showed, a dark wedge under the breast.)
+// (Any triangle still turned over is folded fringe: collapsed to its middle, its neighbours close over it. Turned
+// round instead, they showed as holes and a dark wedge under the breast.)
 {
-  let nt = 0;
-  for (let t = 0; t < R.ix.length; t += 3) {
-    if (![0, 1, 2].some((k) => W[R.ix[t + k]])) continue;
-    const f = (P) => { const [a, b, c] = [R.ix[t] * 3, R.ix[t + 1] * 3, R.ix[t + 2] * 3]; const u = [P[b] - P[a], P[b + 1] - P[a + 1], P[b + 2] - P[a + 2]], v = [P[c] - P[a], P[c + 1] - P[a + 1], P[c + 2] - P[a + 2]]; return [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]]; };
-    const a = f(R.pos), b = f(OUT);
-    if (a[0] * b[0] + a[1] * b[1] + a[2] * b[2] < 0) { const x = R.ix[t + 1]; R.ix[t + 1] = R.ix[t + 2]; R.ix[t + 2] = x; nt++; }
+  const grp = new Map(); for (const g of same.values()) for (const i of g) grp.set(i, g);
+  const f = (P, t) => { const [a, b, c] = [R.ix[t] * 3, R.ix[t + 1] * 3, R.ix[t + 2] * 3]; const u = [P[b] - P[a], P[b + 1] - P[a + 1], P[b + 2] - P[a + 2]], v = [P[c] - P[a], P[c + 1] - P[a + 1], P[c + 2] - P[a + 2]]; return [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]]; };
+  for (let pass = 0; pass < 4; pass++) {
+    let nt = 0;
+    for (let t = 0; t < R.ix.length; t += 3) {
+      if (![0, 1, 2].some((k) => W[R.ix[t + k]])) continue;
+      const a = f(R.pos, t), b = f(OUT, t);
+      if (a[0] * b[0] + a[1] * b[1] + a[2] * b[2] >= 0) continue;
+      if (Math.hypot(...b) < 1e-12) continue;
+      const m = [0, 1, 2].map((k) => (OUT[R.ix[t] * 3 + k] + OUT[R.ix[t + 1] * 3 + k] + OUT[R.ix[t + 2] * 3 + k]) / 3);
+      for (let j = 0; j < 3; j++) for (const i of grp.get(R.ix[t + j]) ?? [R.ix[t + j]]) OUT.set(m, i * 3);
+      nt++;
+    }
+    console.log(`surface: ${nt} triangles still turned over, collapsed`);
+    if (!nt) break;
   }
-  console.log(`surface: ${nt} triangles still turned over, turned round`);
 }
 console.log(`surface: ${drawn} vertices of the underwear drawn onto the model's skin`);
 
