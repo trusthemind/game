@@ -187,7 +187,7 @@ describe('secure container + death grave', () => {
     }
     old.settings.nudity = 'nude';
     expect(migrateProfile(JSON.parse(JSON.stringify(old))).settings.nudity).toBe('nude');
-    const v2 = createProfile() as unknown as Record<string, unknown> & { settings: Record<string, unknown> };
+    const v2 = createProfile() as unknown as Record<string, unknown> & { settings?: Record<string, unknown> };
     v2.version = 2;
     delete v2.settings;
     expect(migrateProfile(JSON.parse(JSON.stringify(v2))).settings.nudity).toBe('nevernude');
