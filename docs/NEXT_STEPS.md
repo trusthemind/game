@@ -224,10 +224,13 @@ Left:
   scalp (the reference map's own, or a gap between its islands).
 - Owner (2026-11-30): the default bodies are the best; make the nude ones from them (take the underwear off, bring
   the anatomy over). tools/assets/anny/anatomy_swap.mjs <skin_<sex> handoff> <nude model handoff> <out> <sex> is a
-  first try, not in the game: the underwear's vertices drawn onto the placed model, its skin filled from round it,
-  the model's darker detail on it, a man's penis piece copied. Its result is not good yet: the underwear's hem
-  still outlined, the woman's model placed 15 mm off (her breasts flattened), the penis piece pale. The game keeps
-  the head_swap bodies meanwhile. The default (ref) men's
+  the underwear's vertices drawn onto the placed model, its skin filled from round it, the model's detail on it.
+  Woman: in the game (2026-12-01, owner "уже краще"), from "Gloria" (jamray747, CC BY): our shape, the breasts half
+  way to hers (BREAST 0.5), her nipples/areolae in relief, her fine grain at +-10% (DETAIL), pores from clean skin
+  in the normal map, leftover folded fringe triangles collapsed, seam copies welded (the arm cracks). Left: the old
+  bra's edge still shows as a darker tone on the left breast and a line at the collarbone (try DETAIL=0 / blend
+  the fill's edge). Man: from the CC0 statue "Jugendlicher Athlet" (noe-3d.at, cf02271d...), its genitals' shape
+  in our skin; not started (owner deferred). The man keeps the head_swap body meanwhile. The default (ref) men's
   hands stretch badly when the fingers curl (seen in a close-up, 2026-11-30).
 - The e2e smoke test fails before and after this change: the character editor opens after "Start" and covers
   "Deploy" (Save it first).
