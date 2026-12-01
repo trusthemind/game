@@ -344,6 +344,14 @@ const skin = ring.map((v) => v / (nring || 1));
 // small uv islands, a noisy, dirty skin.)
 const vCol = new Float32Array(nR * 3);
 const sampleN = (c, tris) => { const uv = [0, 1].map((a) => [0, 1, 2].reduce((s2, k) => s2 + c.w[k] * N.uv[tris[c.t + k] * 2 + a], 0)); return texel(N.img.data, NW, NH, uv[0], uv[1]); };
+// (The model's texel over the mean of a ring of its texels 6 round it: its grain alone, not its broad shading.)
+const grainN = (c, tris) => {
+  const uv = [0, 1].map((a) => [0, 1, 2].reduce((s2, k) => s2 + c.w[k] * N.uv[tris[c.t + k] * 2 + a], 0));
+  const lm = (q) => 0.3 * q[0] + 0.59 * q[1] + 0.11 * q[2];
+  let m = 0;
+  for (let j = 0; j < 8; j++) m += lm(texel(N.img.data, NW, NH, uv[0] + (6 * Math.cos(j * Math.PI / 4)) / NW, uv[1] + (6 * Math.sin(j * Math.PI / 4)) / NH)) / 8;
+  return lm(texel(N.img.data, NW, NH, uv[0], uv[1])) / Math.max(1, m);
+};
 for (let i = 0; i < nR; i++) {
   if (!W[i]) continue;
   const c = closest(NP, baseTris, gBase, [OUT[i * 3], OUT[i * 3 + 1], OUT[i * 3 + 2]], 3);
@@ -364,15 +372,34 @@ for (let i = 0; i < nR; i++) {
   // just past the region (its shadowed hem) spread into the fill as light patches on the thighs.)
   const held = new Uint8Array(nR);
   for (let i = 0; i < nR; i++) { const c = [fill[i * 3], fill[i * 3 + 1], fill[i * 3 + 2]]; held[i] = W[i] < 1 && c[0] > c[1] && c[1] > c[2] && !grey(c) && (c[0] - c[2]) / Math.max(1, c[0]) > 0.18 ? 1 : 0; if (!held[i]) fill.set(skin, i * 3); }
-  for (let it = 0; it < 400; it++) {
+  // (A seam's copies of one point are one point: held if any is, at their held mean, else relaxed together. Each on
+  // its own, a copy held by its island's texel and one free in the next island drew the islands' outlines on the
+  // breast as tone steps.)
+  const groups = [...same.values()].filter((g) => g.length > 1);
+  for (const g of groups) {
+    const h = g.filter((i) => held[i]);
+    if (!h.length) continue;
+    const m = [0, 1, 2].map((k) => h.reduce((s2, i) => s2 + fill[i * 3 + k], 0) / h.length);
+    for (const i of g) { held[i] = 1; fill.set(m, i * 3); }
+  }
+  const gOf = new Int32Array(nR).fill(-1);
+  groups.forEach((g, gi) => { for (const i of g) gOf[i] = gi; });
+  // (Relaxed till it settles: 400 sweeps left the breast's middle at the seed's mean tone, a patch.)
+  let it = 0, last = 0;
+  for (; it < 6000; it++) {
+    let ch = 0;
     for (let i = 0; i < nR; i++) {
       if (held[i]) continue;
       const a = [0, 0, 0];
       let n = 0;
       for (const j of adj[i]) { for (let k = 0; k < 3; k++) a[k] += fill[j * 3 + k]; n++; }
-      if (n) for (let k = 0; k < 3; k++) fill[i * 3 + k] = a[k] / n;
+      if (n) for (let k = 0; k < 3; k++) { const v = a[k] / n; ch = Math.max(ch, Math.abs(v - fill[i * 3 + k])); fill[i * 3 + k] = v; }
     }
+    for (const g of groups) { if (held[g[0]]) continue; const m = [0, 1, 2].map((k) => g.reduce((s2, i) => s2 + fill[i * 3 + k], 0) / g.length); for (const i of g) fill.set(m, i * 3); }
+    last = ch;
+    if (ch < 0.01) break;
   }
+  console.log(`fill: settled after ${it} sweeps (last change ${last.toFixed(3)} of 255)`);
 }
 const vLow = Float32Array.from(vCol);
 // DIRECT (a model with a whole, good map: Gloria): its own texels, their mean and spread per channel brought to the
@@ -448,7 +475,8 @@ for (let t = 0; t < R.ix.length; t += 3) {
       const kD = Math.max(vulva, 1 - ss(0.016, 0.03, dn)), cap = dn < 0.014 ? 1.6 : vulva > 0 ? 1.15 : 1.0;
       // (Owner: the skin's detail. Elsewhere the model's fine grain, its brightness alone and within DETAIL (10%):
       // its colour and its mottling stay out, the skin isn't flat.)
-      const lm = (c2) => 0.3 * c2[0] + 0.59 * c2[1] + 0.11 * c2[2], gl = Math.min(1 + DETAIL, Math.max(1 - DETAIL, lm(nc) / Math.max(1, lm(low)))) - 1;
+      const hairy = nc[0] === low[0] && nc[1] === low[1] && nc[2] === low[2];
+      const gl = hairy ? 0 : Math.min(1 + DETAIL, Math.max(1 - DETAIL, grainN(c, baseTris))) - 1;
       col = base.map((v, k) => Math.max(0, Math.min(255, v * (1 + (Math.min(cap, Math.max(0.45, nc[k] / Math.max(1, low[k]))) - 1) * kD + gl * (1 - kD)))));
     }
     else { const det = nodeCol(c, baseTris, low), base = [0, 1, 2].map((k) => (bw[0] * fill[ids[0] * 3 + k] + bw[1] * fill[ids[1] * 3 + k] + bw[2] * fill[ids[2] * 3 + k]) / sw); col = base.map((v, k) => Math.min(255, v * det[k])); }
@@ -503,6 +531,36 @@ console.log(`map: ${baked} texels of the underwear taken from the model's skin`)
     console.log(`normal map: ${flat} texels flattened under the old underwear`);
   }
 }
+// The roughness map (and metalness) under the old underwear: the fabric's, matte. Lit, the bare skin there read as
+// a duller, darker patch outlined by the bra's edge. Brought to the skin's own round it (its median, clean skin
+// texels only), by the same weight.
+{
+  const mt = R.p.getMaterial().getMetallicRoughnessTexture();
+  if (mt) {
+    const mi = await sharp(Buffer.from(mt.getImage())).removeAlpha().raw().toBuffer({ resolveWithObject: true });
+    const MW = mi.info.width, MH = mi.info.height, md = mi.data;
+    const at = (x, y) => Math.min(RH - 1, Math.floor(((y + 0.5) / MH) * RH)) * RW + Math.min(RW - 1, Math.floor(((x + 0.5) / MW) * RW));
+    const G = [], B = [];
+    for (let y = 0; y < MH; y += 2) for (let x = 0; x < MW; x += 2) {
+      const t = at(x, y); if (wtMap[t]) continue;
+      const c = [R.img.data[t * 3], R.img.data[t * 3 + 1], R.img.data[t * 3 + 2]];
+      if (grey(c) || !(c[0] > 60 && c[0] > c[1] && c[1] > c[2])) continue;
+      const o = (y * MW + x) * 3; G.push(md[o + 1]); B.push(md[o + 2]);
+    }
+    G.sort((a, b) => a - b); B.sort((a, b) => a - b);
+    const g0 = G[G.length >> 1] ?? 200, b0 = B[B.length >> 1] ?? 0;
+    let inG = 0, nIn = 0, done2 = 0;
+    for (let y = 0; y < MH; y++) for (let x = 0; x < MW; x++) {
+      const w = wtMap[at(x, y)]; if (!w) continue;
+      const o = (y * MW + x) * 3;
+      if (w >= 1) { inG += md[o + 1]; nIn++; }
+      md[o + 1] = Math.round(md[o + 1] + (g0 - md[o + 1]) * w); md[o + 2] = Math.round(md[o + 2] + (b0 - md[o + 2]) * w);
+      done2++;
+    }
+    R.mrFix = { data: md, w: MW, h: MH };
+    console.log(`roughness map: skin's median ${g0} (metal ${b0}), the fabric's was ${(inG / Math.max(1, nIn)).toFixed(0)}; ${done2} texels brought to the skin's`);
+  }
+}
 // The map's gutters (between its uv islands: the old fabric's grey and black there) filled from the islands' edges:
 // the game's smaller mips pulled them in as light lines along the old hems, where the islands meet.
 {
@@ -536,6 +594,23 @@ console.log(`map: ${baked} texels of the underwear taken from the model's skin`)
   console.log(`map: ${filled} gutter texels filled from the islands' edges`);
 }
 
+// (Measured: the tone step across the uv seams, in the region and outside it (the reference's own, the norm).)
+{
+  const lumAt = (i) => { const x = Math.min(RW - 1, Math.max(0, Math.floor((R.uv[i * 2] - Math.floor(R.uv[i * 2])) * RW))), y = Math.min(RH - 1, Math.max(0, Math.floor((R.uv[i * 2 + 1] - Math.floor(R.uv[i * 2 + 1])) * RH))), o = (y * RW + x) * 3; return 0.3 * px[o] + 0.59 * px[o + 1] + 0.11 * px[o + 2]; };
+  const st = { in: [], out: [] };
+  for (const g of same.values()) { if (g.length < 2) continue; const L = g.map(lumAt); st[W[g[0]] > 0 ? 'in' : 'out'].push(Math.max(...L) - Math.min(...L)); }
+  for (const k of ['in', 'out']) { const a = st[k].sort((x, y) => x - y); console.log(`seams ${k}: ${a.length}, step median ${a[a.length >> 1]?.toFixed(1)}, p95 ${a[Math.floor(a.length * 0.95)]?.toFixed(1)} of 255`); }
+  // (And the region's tone against the skin round it, near its edge: inside (W 1, within 6 rings of outside) less
+  // outside (W 0, within 4 rings), chest and hips apart. A patch shows as a step here.)
+  const dist = new Int32Array(nR).fill(99);
+  let front = []; for (let i = 0; i < nR; i++) if (W[i] > 0 && W[i] < 1) { dist[i] = 0; front.push(i); }
+  for (let r = 1; r <= 6; r++) { const nx = []; for (const i of front) for (const j of adj[i]) if (dist[j] > r) { dist[j] = r; nx.push(j); } front = nx; }
+  for (const [name, yl, yh] of [['chest', hipY + 0.15, 9], ['hips', -9, hipY + 0.15]]) {
+    let a = 0, na = 0, b = 0, nb = 0;
+    for (let i = 0; i < nR; i++) { const y = R.pos[i * 3 + 1]; if (y < yl || y >= yh || dist[i] > 6) continue; if (W[i] >= 1) { a += lumAt(i); na++; } else if (!W[i] && dist[i] <= 4) { b += lumAt(i); nb++; } }
+    console.log(`edge ${name}: inside ${(a / na).toFixed(1)} (${na}), outside ${(b / nb).toFixed(1)} (${nb}), step ${(a / na - b / nb).toFixed(1)} of 255`);
+  }
+}
 // 6. A man's penis piece: the model's triangles, their own vertices, their texels packed into a tile under the map.
 const POS = Array.from(OUT), UVS = Array.from(R.uv), IX = Array.from(R.ix);
 let TH = 0, tileBuf = null;
@@ -668,6 +743,11 @@ if (R.normalFlat) {
   const { data, w, h } = R.normalFlat, extra = Math.round((TH / RH) * h), ext = Buffer.alloc(w * extra * 3);
   for (let k = 0; k < ext.length; k += 3) (ext[k] = 128), (ext[k + 1] = 128), (ext[k + 2] = 255);
   R.p.getMaterial().getNormalTexture().setImage(new Uint8Array(await sharp(Buffer.concat([data, ext]), { raw: { width: w, height: h + extra, channels: 3 } }).png().toBuffer())).setMimeType('image/png');
+}
+if (R.mrFix) {
+  const { data, w, h } = R.mrFix, extra = Math.round((TH / RH) * h), ext = Buffer.alloc(w * extra * 3);
+  for (let k = 0; k < ext.length; k += 3) (ext[k] = data[0]), (ext[k + 1] = data[1]), (ext[k + 2] = data[2]);
+  R.p.getMaterial().getMetallicRoughnessTexture().setImage(new Uint8Array(await sharp(Buffer.concat([data, ext]), { raw: { width: w, height: h + extra, channels: 3 } }).png().toBuffer())).setMimeType('image/png');
 }
 fs.mkdirSync(outDir, { recursive: true });
 await io.write(path.join(outDir, 'replica.glb'), R.doc);
