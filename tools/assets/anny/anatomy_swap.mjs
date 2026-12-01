@@ -226,7 +226,7 @@ const rN = (i) => { const n = [RN[i * 3], RN[i * 3 + 1], RN[i * 3 + 2]], l = Mat
 // 4. The reference's underwear drawn onto the model's surface (by W, its edge blending).
 // (Owner: stay with the reference. Its own shape, the fabric's thickness taken off (inward only); the model's shape
 // all the way only with FULL=1.)
-const FULL = process.env.FULL === '1', BREAST = Number(process.env.BREAST ?? 0.5), DETAIL = Number(process.env.DETAIL ?? 0.1);
+const FULL = process.env.FULL === '1', BREAST = Number(process.env.BREAST ?? 0.5), DETAIL = Number(process.env.DETAIL ?? 0.1), PORES = Number(process.env.PORES ?? 1);
 const OUT = Float32Array.from(R.pos);
 let drawn = 0;
 for (let i = 0; i < nR; i++) {
@@ -318,6 +318,19 @@ for (let i = 0; i < nR; i++) {
     console.log(`surface: ${nt} triangles still turned over, collapsed`);
     if (!nt) break;
   }
+}
+// (A seam's copies of one point moved apart by the smoothing (each had its own neighbours): cracks, the background
+// through them as light slivers along the arms. Welded back to their middle.)
+{
+  let n = 0, worst = 0, where = null;
+  for (const g of same.values()) {
+    if (g.length < 2) continue;
+    const m = [0, 1, 2].map((k) => g.reduce((s2, i) => s2 + OUT[i * 3 + k], 0) / g.length);
+    const sp = Math.max(...g.map((i) => Math.hypot(OUT[i * 3] - m[0], OUT[i * 3 + 1] - m[1], OUT[i * 3 + 2] - m[2])));
+    if (sp > 1e-4) { n++; if (sp > worst) (worst = sp), (where = m); }
+    for (const i of g) OUT.set(m, i * 3);
+  }
+  console.log(`surface: ${n} seam points had come apart (worst ${(worst * 1000).toFixed(1)} mm at ${where ? where.map((v) => v.toFixed(2)).join(',') : '-'}), welded`);
 }
 console.log(`surface: ${drawn} vertices of the underwear drawn onto the model's skin`);
 
@@ -455,11 +468,34 @@ console.log(`map: ${baked} texels of the underwear taken from the model's skin`)
     const ni = await sharp(Buffer.from(nt.getImage())).removeAlpha().raw().toBuffer({ resolveWithObject: true });
     const NWx = ni.info.width, NHx = ni.info.height, nd = ni.data;
     let flat = 0;
+    const wAt = (x, y) => wtMap[Math.min(RH - 1, Math.floor(((y + 0.5) / NHx) * RH)) * RW + Math.min(RW - 1, Math.floor(((x + 0.5) / NWx) * RW))];
+    const skinAt = (x, y) => { const X = Math.min(RW - 1, Math.floor(((x + 0.5) / NWx) * RW)), Y = Math.min(RH - 1, Math.floor(((y + 0.5) / NHx) * RH)), o = (Y * RW + X) * 3, c = [R.img.data[o], R.img.data[o + 1], R.img.data[o + 2]]; return !grey(c) && c[0] > 60 && c[0] > c[1] && c[1] > c[2]; };
+    // (Owner: the detail. The skin's pores, from a block of clean skin elsewhere on the same map (no fabric, no
+    // gutter), its relief only, tiled mirrored over the old underwear: flat there, it read smoother and lighter, a patch.)
+    const B = Math.max(32, Math.round(NWx / 16));
+    let donor = null;
+    for (let by = 0; by + B <= NHx && !donor; by += B / 2) for (let bx = 0; bx + B <= NWx && !donor; bx += B / 2) {
+      let ok = true;
+      for (let y = by; y < by + B && ok; y += 4) for (let x = bx; x < bx + B && ok; x += 4) if (wAt(x, y) || !skinAt(x, y)) ok = false;
+      if (ok) donor = [bx, by];
+    }
+    // (Its mean taken off: the pores alone, not the block's own slope.)
+    let dm = [0, 0];
+    if (donor) { for (let y = 0; y < B; y++) for (let x = 0; x < B; x++) { const o = ((donor[1] + y) * NWx + donor[0] + x) * 3; dm[0] += nd[o]; dm[1] += nd[o + 1]; } dm = dm.map((v) => v / (B * B)); }
+    const src = Buffer.from(nd);
+    console.log(`normal map: pores from ${donor ? `the block at ${donor.join(',')} (${B} px)` : 'nowhere, no clean block'}`);
     for (let y = 0; y < NHx; y++) for (let x = 0; x < NWx; x++) {
-      const w = wtMap[Math.min(RH - 1, Math.floor(((y + 0.5) / NHx) * RH)) * RW + Math.min(RW - 1, Math.floor(((x + 0.5) / NWx) * RW))];
+      const w = wAt(x, y);
       if (!w) continue;
       const o = (y * NWx + x) * 3;
-      nd[o] = Math.round(nd[o] + (128 - nd[o]) * w); nd[o + 1] = Math.round(nd[o + 1] + (128 - nd[o + 1]) * w); nd[o + 2] = Math.round(nd[o + 2] + (255 - nd[o + 2]) * w);
+      let t = [128, 128, 255];
+      if (donor) {
+        const m = (v) => { const q = v % (2 * B); return q < B ? q : 2 * B - 1 - q; };
+        const od = ((donor[1] + m(y)) * NWx + donor[0] + m(x)) * 3;
+        const dx = (src[od] - dm[0]) * PORES, dy = (src[od + 1] - dm[1]) * PORES;
+        t = [128 + dx, 128 + dy, 128 + 127 * Math.sqrt(Math.max(0, 1 - ((dx / 127) ** 2 + (dy / 127) ** 2)))];
+      }
+      for (let k = 0; k < 3; k++) nd[o + k] = Math.max(0, Math.min(255, Math.round(nd[o + k] + (t[k] - nd[o + k]) * w)));
       flat++;
     }
     // (The map's own size; a penis tile is added under the colour map only: the normal map's v is rescaled with it.)
