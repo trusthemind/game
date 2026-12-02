@@ -45,13 +45,20 @@ const A = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -M
 const libIdx = new Map(meta.bones.map((b, i) => [gameName(b), i]));
 const order = [...obj.values()].filter((o) => libIdx.has(o.name)).sort((a, b) => { const d = (o) => { let k = 0; for (let p = o.parent; p; p = p.parent) k++; return k; }; return d(a) - d(b); });
 
-for (const name of names) {
+// (`<pose>+hands=<other>`: the fingers (and thumbs) from another pose of the library: most of its poses share one
+// hand, curled 30-37 deg a joint with the thumb on the index, a claw in the creator; MakeHuman's "At attention"
+// (mh_attention) holds them nearly straight, the thumb in.)
+const FINGER = /^(thumb|index|middle|ring|pinky)_\d+_[lr]$|^(index|middle|ring|pinky)_meta(carpal)?_[lr]$/;
+for (const spec of names) {
+  const [name, opt] = spec.split('+');
+  const handsFrom = opt?.startsWith('hands=') ? meta.entries.find((x) => (x.name ?? x.id) === opt.slice(6)) : null;
   const e = meta.entries.find((x) => (x.name ?? x.id) === name);
   if (!e) throw new Error(`no pose ${name}`);
   reset();
   const W = new Map();
   for (const o of order) {
-    const b = libIdx.get(o.name), q = new THREE.Quaternion().fromArray(rot.subarray((e.start * NB + b) * 4, (e.start * NB + b) * 4 + 4));
+    const src = handsFrom && FINGER.test(o.name) ? handsFrom : e;
+    const b = libIdx.get(o.name), q = new THREE.Quaternion().fromArray(rot.subarray((src.start * NB + b) * 4, (src.start * NB + b) * 4 + 4));
     let p = o.parent; while (p && !W.has(p.name)) p = p.parent;
     W.set(o.name, p ? W.get(p.name).clone().multiply(q) : q);
     const world = A.clone().multiply(W.get(o.name)).multiply(Ai).multiply(restW.get(o.name));

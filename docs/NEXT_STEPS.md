@@ -245,7 +245,9 @@ Left:
   library, Pose_relaxed (CharacterView.restPose; tools/assets/anny/add_lib_poses.mjs reads library.safetensors
   directly, checked against OSB's own export of its idle: median 0.02 deg). Also in character_anny.glb:
   weight_shift, mh_at_ease, hands_on_hips, arms_crossed (forearms through the chest: not usable), mh_hand_hip;
-  CharLab `&rest=1&pose=<name>`.
+  CharLab `&rest=1&pose=<name>`. Hands (owner: "руки погані"): the library's poses share one hand, curled 30-37 deg
+  a joint with the thumb on the index (a claw); relaxed and weight_shift take their fingers from MakeHuman's "At
+  attention" (callharvey3d, CC0; `relaxed+hands=mh_attention`).
 - The e2e smoke test fails before and after this change: the character editor opens after "Start" and covers
   "Deploy" (Save it first).
 
