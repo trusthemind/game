@@ -93,6 +93,7 @@ export function CharacterPreview({
             view.dispose();
           }
           view = new CharacterView(lib, look, u, true);
+          view.restIdle = true;
           scene.add(view.root);
           headBone = (view as unknown as { skinned: THREE.SkinnedMesh }).skinned.skeleton.bones.find((b) => /^head$/i.test(b.name)) ?? null;
           lookKey = key;

@@ -235,6 +235,12 @@ Left:
   ~4 cm above the neckline, not inside the region alone. Man: from the CC0 statue "Jugendlicher Athlet" (noe-3d.at, cf02271d...), its genitals' shape
   in our skin; not started (owner deferred). The man keeps the head_swap body meanwhile. The default (ref) men's
   hands stretch badly when the fingers curl (seen in a close-up, 2026-11-30).
+- The creator's and hideout's preview stand relaxed (owner, 2026-12-02: "стійка дибільна"): the UAL Idle_Loop on
+  Anny stood as a mannequin there (retarget_clips.mjs straightens its knees, brings the feet together and mirrors the
+  right arm, for the raid), and the starting pistol drew both hands to the chest. CharacterView.restIdle (set by
+  CharacterPreview; CharLab `&rest=1`) plays the Anny rig's own OpenSculptBoy idle, Idle_Rest_F / _M
+  (tools/assets/anny/add_rest_idle.mjs, appended to character_anny.glb), with nothing in the hands. The raid keeps
+  Idle_Loop.
 - The e2e smoke test fails before and after this change: the character editor opens after "Start" and covers
   "Deploy" (Save it first).
 

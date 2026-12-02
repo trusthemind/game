@@ -1944,6 +1944,11 @@ export class CharacterView {
   private shellPad = 0;
   /** Our body's bones as they stand at rest (local transforms), to fit clothes and armour to whatever the pose. */
   private restPose: [THREE.Vector3, THREE.Quaternion, THREE.Vector3][] = [];
+  /**
+   * Out of the raid (the creator, the hideout): stand relaxed, the Anny rig's own idle (Idle_Rest_F / _M,
+   * tools/assets/anny/add_rest_idle.mjs), not the raid's ready stance, which on Anny stands as a mannequin.
+   */
+  restIdle = false;
   /** Calling in an extraction on the radio (standing still in the zone while its timer runs). */
   extracting = false;
   dead = false;
@@ -3299,7 +3304,7 @@ export class CharacterView {
     }
     // Treating wounds / eating: a looping gesture for the whole use timer, weapon put away, item in hand.
     const treat = this.updateTreat(a, moving);
-    const gun = this.heldKind === 'gun';
+    const gun = this.heldKind === 'gun' && !this.restIdle;
     let stance: string | null = null;
     const radio = this.extracting && !moving && !treat;
     if (this.held) this.held.visible = !radio && !this.treatDef;
@@ -3308,7 +3313,7 @@ export class CharacterView {
     else if (zombie || talking || (sprint && moving)) stance = null;
     else if (gun && (alerted || this.aimT > 0 || (a.faction === 'player' && a.aiming))) stance = 'Pistol_Aim_Neutral';
     else if (gun) stance = 'Pistol_Idle_Loop';
-    else if (this.heldKind === 'melee' && (alerted || a.faction === 'player')) stance = 'Sword_Idle';
+    else if (this.heldKind === 'melee' && !this.restIdle && (alerted || a.faction === 'player')) stance = 'Sword_Idle';
     if (!this.oneShot) this.setUpper(stance, ended);
     this.gunUp = stance === 'Pistol_Aim_Neutral' || stance === 'Pistol_Idle_Loop';
     const upperBusy = !!this.upper || (!!this.oneShot && this.oneShotLayer === 'upper');
@@ -3328,6 +3333,8 @@ export class CharacterView {
     else if (talking) this.setLower('Idle_Talking_Loop', 1, 'full');
     else if (a.faction === 'npc' && !alerted)
       this.setLower(this.look.sex === 'f' ? 'Idle_Loop' : 'Idle_FoldArms_Loop', 1, layer);
+    else if (this.restIdle && this.lib.clips.has(`Idle_Rest_${this.look.sex === 'f' ? 'F' : 'M'}`))
+      this.setLower(`Idle_Rest_${this.look.sex === 'f' ? 'F' : 'M'}`, 1, layer);
     else this.setLower('Idle_Loop', 1, layer);
 
     // Skip skinning work for actors the player can't see (big win with 40 bots).
@@ -3568,8 +3575,8 @@ export class CharacterView {
 
     // A long gun held up: the right hand on the pistol grip (through reloads too), the left under the handguard.
     // A pistol from parts: the right hand round its grip, the left wrapped over it from the other side.
-    const longGun = this.heldKind === 'gun' && this.held && this.heldLen >= 0.4;
-    const pistolUp = this.heldKind === 'gun' && !!this.held && this.heldLen < 0.4 && !!this.held.userData.grip;
+    const longGun = !this.restIdle && this.heldKind === 'gun' && this.held && this.heldLen >= 0.4;
+    const pistolUp = !this.restIdle && this.heldKind === 'gun' && !!this.held && this.heldLen < 0.4 && !!this.held.userData.grip;
     if ((longGun || pistolUp) && this.holdW > 0.01 && !treating) {
       const h = this.held!;
       h.updateMatrixWorld(true);
@@ -3967,6 +3974,12 @@ export class CharacterView {
   private placeHeld(a: Actor, dt: number): void {
     const h = this.held;
     if (!h || !this.handR) return;
+    // (The relaxed stance out of the raid: nothing in the hands. A pistol held up there drew both to the chest.)
+    if (this.restIdle) {
+      h.visible = false;
+      this.holdW = 0;
+      return;
+    }
     this.handR.getWorldPosition(tmpV);
     if (this.heldKind === 'gun') {
       if (this.handL) {
