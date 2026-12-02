@@ -280,6 +280,10 @@ greyscaled for tinting, resized; geometry unchanged):
     of the nearest Anny skin as fitted to them; tools/assets/anny/ref_body.mjs), a whole model (look.model); and
     human_f_ref.glb, human_m_ref.glb: the same as the game's default bodies (taken back to the Anny rig's rest
     pose through their skinning, bound like Anny's skin; the grey underwear marked by alpha for the skin shader).
+  character_anny.glb Pose_relaxed, Pose_weight_shift, Pose_mh_at_ease, Pose_hands_on_hips, Pose_arms_crossed,
+    Pose_mh_hand_hip — standing poses for the character creator from OpenSculptBoy's pose library (CC0: its own,
+    and the MakeHuman community pose packs: "Hand on hip" by MakeHuman, "At ease" by callharvey3d), carried onto the
+    game's rig by tools/assets/anny/add_lib_poses.mjs.
 
 The 'nude (adults only)' setting's body — CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/). Simplified, skinned
 to the game's (Anny) skeleton by an OpenSculptBoy fit (tools/assets/anny/prep_ref.mjs, ref_body.mjs --nude), texture

@@ -740,7 +740,9 @@ function CharLabScene() {
         if (c.visor && eq.slots.helmet) eq.slots.helmet.visorDown = true;
         const v = new CharacterView(lib, c.look, u, true);
         // (`&rest=1`: the creator's relaxed stance, Idle_Rest_<sex>.)
-        v.restIdle = new URLSearchParams(location.hash.split('?')[1] ?? '').get('rest') === '1';
+        const hq = new URLSearchParams(location.hash.split('?')[1] ?? '');
+        v.restIdle = hq.get('rest') === '1';
+        if (hq.get('pose')) CharacterView.restPose = hq.get('pose')!;
         const a = {
           pos: {
             x:

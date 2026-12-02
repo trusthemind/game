@@ -1,12 +1,13 @@
-// The Anny rig's own idle (OpenSculptBoy, made for this skeleton) added to the game's clips as Idle_Rest_F / _M:
-// a relaxed stance for the character creator. The UAL Idle_Loop retargeted to Anny stands as a mannequin there
+// A stance of the reference bodies' own (OpenSculptBoy, made for this skeleton) added to the game's clips as
+// Idle_Rest_F / _M, for the character creator: by default their `pose` (the stance the reference body stands in;
+// owner: take the reference's pose), `<path>:<tag>:idle` for the rig's idle. The UAL Idle_Loop retargeted to Anny stands as a mannequin there
 // (retarget_clips.mjs straightens its knees, brings its feet together and mirrors its right arm, for the raid).
 //
 // Each bone takes the ref idle's turn from the ref's rest onto the game skeleton's rest (local: the two rests
 // differ by at most ~10 deg, same rig), the pelvis its move scaled to the game skeleton's hip height.
 //
 //   node tools/assets/anny/add_rest_idle.mjs apps/web/public/models/character_anny.glb \
-//     /home/user/osb_out/skin_f.glb:F /home/user/osb_out/skin_m.glb:M
+//     /home/user/osb_out/skin_f.glb:F:pose /home/user/osb_out/skin_m.glb:M:pose
 import { NodeIO } from '@gltf-transform/core';
 import { ALL_EXTENSIONS } from '@gltf-transform/extensions';
 import { MeshoptDecoder, MeshoptEncoder } from 'meshoptimizer';
@@ -31,12 +32,12 @@ const qinv = (a) => [-a[0], -a[1], -a[2], a[3]];
 const qnorm = (a) => { const l = Math.hypot(...a) || 1; return a.map((v) => v / l); };
 
 for (const spec of refs) {
-  const [refPath, tag] = spec.split(':');
+  const [refPath, tag, clipName = 'idle'] = spec.split(':');
   const name = `Idle_Rest_${tag}`;
   for (const a of root.listAnimations()) if (a.getName() === name) a.dispose();
   const R = await io.read(refPath);
-  const idle = R.getRoot().listAnimations().find((a) => a.getName() === 'idle');
-  if (!idle) throw new Error(`${refPath}: no idle clip`);
+  const idle = R.getRoot().listAnimations().find((a) => a.getName() === clipName);
+  if (!idle) throw new Error(`${refPath}: no ${clipName} clip`);
   const anim = G.createAnimation(name);
   const pelvisK = (() => {
     const rp = R.getRoot().listNodes().find((n) => (RENAME[n.getName()] ?? n.getName()) === 'pelvis');
