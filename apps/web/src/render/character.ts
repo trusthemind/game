@@ -3342,11 +3342,13 @@ export class CharacterView {
       // Undo last frame's leg twist first (the mixer only rewrites bones its clips animate).
       // (newest first: a bone saved twice ends at its first copy)
       for (let k = this.yawSaved.length - 1; k >= 0; k--) this.yawSaved[k]![0].quaternion.copy(this.yawSaved[k]![1]);
+      if (this.restIdle && this.relaxPelvis) this.relaxBones?.pelvis?.position.copy(this.relaxPelvis);
       this.yawSaved.length = 0;
       this.mixer.update(dt);
       this.twistLegs(a, dt, moving && !zombie && !sprint && !a.crouching ? along : null);
       this.bladeTorso(dt);
       this.liftHead(dt);
+      if (this.restIdle) this.relaxStance();
     }
     this.placeHeld(a, dt);
     if (!this.hidden) this.proceduralArms(a, dt);
@@ -3354,6 +3356,59 @@ export class CharacterView {
     if (!this.hidden && this.whole) this.driveWholeModel();
     this.placeTreatProp();
   }
+
+  private relaxBones: Record<string, THREE.Bone | undefined> | null = null;
+
+  /**
+   * The relaxed stance's weight on one leg (owner: the rig's own idle stood at attention): the hips shifted over the
+   * right foot and their left side dropped, the shoulders tilted back the other way, the free knee eased and its foot
+   * a step forward and out, its heel up, the elbows a little bent and the arms off the sides. Both feet stay where the clip put
+   * them (two-bone IK). On top of the clip, restored next frame like the leg twist.
+   */
+  private relaxStance(): void {
+    const sk = this.skinned.skeleton;
+    const B = (this.relaxBones ??= Object.fromEntries(
+      ['pelvis', 'spine_02', 'spine_03', 'neck_01', 'thigh_l', 'calf_l', 'foot_l', 'thigh_r', 'calf_r', 'foot_r', 'upperarm_l', 'lowerarm_l', 'upperarm_r', 'lowerarm_r'].map((n) => [n, sk.getBoneByName(n)]),
+    ));
+    if (Object.values(B).some((b) => !b)) return;
+    const b = B as Record<string, THREE.Bone>;
+    for (const bone of Object.values(b)) this.yawSaved.push([bone, bone.quaternion.clone()]);
+    this.relaxPelvis ??= b.pelvis!.position.clone();
+    this.relaxPelvis.copy(b.pelvis!.position);
+    this.root.updateMatrixWorld(true);
+    const fwd = new THREE.Vector3(0, 0, 1).transformDirection(this.root.matrixWorld);
+    const left = new THREE.Vector3().crossVectors(_up, fwd).normalize();
+    const footL = b.foot_l!.getWorldPosition(new THREE.Vector3()), footR = b.foot_r!.getWorldPosition(new THREE.Vector3());
+    const footQL = b.foot_l!.getWorldQuaternion(new THREE.Quaternion()), footQR = b.foot_r!.getWorldQuaternion(new THREE.Quaternion());
+    // Hips over the right foot, a little lower, their left side dropped.
+    const pel = b.pelvis!, par = pel.parent!;
+    const pw = pel.getWorldPosition(new THREE.Vector3()).addScaledVector(left, -RELAX.shift).addScaledVector(_up, -RELAX.drop);
+    pel.position.copy(par.worldToLocal(pw));
+    pel.updateMatrixWorld(true);
+    // (About forward: a positive turn lifts the character's left side.)
+    const liftLeft = Math.sign(new THREE.Vector3().crossVectors(fwd, left).dot(_up)) || 1;
+    rotBoneWorld(pel, fwd, -RELAX.hip * liftLeft);
+    rotBoneWorld(b.spine_02!, fwd, RELAX.chest * 0.5 * liftLeft);
+    rotBoneWorld(b.spine_03!, fwd, RELAX.chest * 0.5 * liftLeft);
+    rotBoneWorld(b.neck_01!, fwd, -RELAX.head * liftLeft);
+    // The feet: the right where it stood, the left a step forward and out, turned out a little.
+    legTo(b.thigh_r!, b.calf_r!, b.foot_r!, footR, fwd, footQR);
+    const goalL = footL.clone().addScaledVector(fwd, RELAX.step).addScaledVector(left, RELAX.out).addScaledVector(_up, RELAX.heel);
+    // (The free foot's heel up a little, the toes still down: the foot pitched forward about the character's left axis.)
+    const pitch = new THREE.Quaternion().setFromAxisAngle(left, RELAX.heel * 6);
+    // (About up, a positive turn swings the toes to the character's left: out, for the left foot.)
+    const qL = new THREE.Quaternion().setFromAxisAngle(_up, RELAX.toeOut).multiply(pitch).multiply(footQL);
+    legTo(b.thigh_l!, b.calf_l!, b.foot_l!, goalL, fwd, qL);
+    // The arms off the sides, the elbows eased (the hands come forward).
+    for (const [s, out] of [['l', left], ['r', left.clone().negate()]] as const) {
+      const up = b[`upperarm_${s}`]!, lo = b[`lowerarm_${s}`]!;
+      const dir = lo.getWorldPosition(new THREE.Vector3()).sub(up.getWorldPosition(new THREE.Vector3())).normalize();
+      rotBoneWorld(up, new THREE.Vector3().crossVectors(dir, out).normalize(), RELAX.armOut);
+      const d2 = lo.children[0] ? lo.children[0].getWorldPosition(new THREE.Vector3()).sub(lo.getWorldPosition(new THREE.Vector3())).normalize() : dir;
+      rotBoneWorld(lo, new THREE.Vector3().crossVectors(d2, fwd).normalize(), RELAX.elbow);
+    }
+  }
+  private relaxPelvis: THREE.Vector3 | null = null;
 
   private headLift = 0;
   private headBone: THREE.Bone | null | undefined;
@@ -4152,6 +4207,46 @@ const _pq = new THREE.Quaternion();
 const _rq = new THREE.Quaternion();
 const _up = new THREE.Vector3(0, 1, 0);
 /** Rotate a bone about the world up axis (keeps the rest of its pose), then refresh its subtree. */
+/** The relaxed stance's offsets (CharacterView.relaxStance): metres and radians. */
+const RELAX = { shift: 0.035, drop: 0.006, hip: 0.07, chest: 0.15, head: 0.03, step: 0.07, out: 0.03, heel: 0.02, toeOut: 0.15, armOut: 0.04, elbow: 0.18 };
+
+/** Turn a bone by `angle` about a world axis. */
+function rotBoneWorld(bone: THREE.Bone, axis: THREE.Vector3, angle: number): void {
+  const parent = bone.parent!;
+  parent.updateWorldMatrix(true, false);
+  parent.getWorldQuaternion(_pq);
+  _rq.setFromAxisAngle(axis, angle);
+  bone.quaternion.premultiply(_pq).premultiply(_rq).premultiply(_pq.invert());
+  bone.updateMatrixWorld(true);
+}
+
+/** Point `bone` (its child at `from`) at `to`, both world directions from the bone. */
+function aimBone(bone: THREE.Bone, from: THREE.Vector3, to: THREE.Vector3): void {
+  const q = new THREE.Quaternion().setFromUnitVectors(from.normalize(), to.normalize());
+  const parent = bone.parent!;
+  const w = bone.getWorldQuaternion(new THREE.Quaternion()).premultiply(q);
+  bone.quaternion.copy(parent.getWorldQuaternion(new THREE.Quaternion()).invert().multiply(w));
+  bone.updateMatrixWorld(true);
+}
+
+/** Two-bone leg IK: the foot's joint onto `goal`, the knee kept bending forward, the foot at world turn `footQ`. */
+function legTo(th: THREE.Bone, ca: THREE.Bone, fo: THREE.Bone, goal: THREE.Vector3, fwd: THREE.Vector3, footQ: THREE.Quaternion): void {
+  const H = th.getWorldPosition(new THREE.Vector3()), K = ca.getWorldPosition(new THREE.Vector3()), F = fo.getWorldPosition(new THREE.Vector3());
+  const l1 = H.distanceTo(K), l2 = K.distanceTo(F);
+  const d = Math.min(l1 + l2 - 1e-4, H.distanceTo(goal)), dir = goal.clone().sub(H).normalize();
+  const pole = K.clone().sub(H).addScaledVector(fwd, 0.05);
+  pole.addScaledVector(dir, -pole.dot(dir));
+  if (pole.lengthSq() < 1e-10) pole.copy(fwd);
+  pole.normalize();
+  const a = (l1 * l1 + d * d - l2 * l2) / (2 * d), h = Math.sqrt(Math.max(0, l1 * l1 - a * a));
+  const Kn = H.clone().addScaledVector(dir, a).addScaledVector(pole, h);
+  aimBone(th, K.clone().sub(H), Kn.clone().sub(H));
+  const K2 = ca.getWorldPosition(new THREE.Vector3());
+  aimBone(ca, fo.getWorldPosition(new THREE.Vector3()).sub(K2), goal.clone().sub(K2));
+  fo.quaternion.copy(fo.parent!.getWorldQuaternion(new THREE.Quaternion()).invert().multiply(footQ));
+  fo.updateMatrixWorld(true);
+}
+
 function yawBone(bone: THREE.Bone, angle: number): void {
   const parent = bone.parent!;
   parent.getWorldQuaternion(_pq);

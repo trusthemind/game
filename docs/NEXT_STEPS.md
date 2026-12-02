@@ -240,7 +240,10 @@ Left:
   right arm, for the raid), and the starting pistol drew both hands to the chest. CharacterView.restIdle (set by
   CharacterPreview; CharLab `&rest=1`) plays the Anny rig's own OpenSculptBoy idle, Idle_Rest_F / _M
   (tools/assets/anny/add_rest_idle.mjs, appended to character_anny.glb), with nothing in the hands. The raid keeps
-  Idle_Loop.
+  Idle_Loop. On top (owner: "зерова поза, як солдат на построєнні"), CharacterView.relaxStance puts the weight on
+  the right leg: hips shifted 3.5 cm over the right foot and tilted -5 deg, shoulders +4 deg the other way, the free
+  knee eased ~30 deg with its foot a step forward and out, heel up 2 cm, elbows ~24 deg (RELAX); the weight foot
+  stays planted (two-bone IK).
 - The e2e smoke test fails before and after this change: the character editor opens after "Start" and covers
   "Deploy" (Save it first).
 
