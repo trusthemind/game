@@ -1953,7 +1953,7 @@ export class CharacterView {
    * The relaxed stance's pose: a ready-made one from OpenSculptBoy's CC0 pose library (Pose_<name>,
    * tools/assets/anny/add_lib_poses.mjs); CharLab `&pose=<name>` to try another.
    */
-  static restPose = 'relaxed';
+  static restPose = 'mh_at_ease';
   /** Calling in an extraction on the radio (standing still in the zone while its timer runs). */
   extracting = false;
   dead = false;

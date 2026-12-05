@@ -248,6 +248,8 @@ Left:
   CharLab `&rest=1&pose=<name>`. Hands (owner: "руки погані"): the library's poses share one hand, curled 30-37 deg
   a joint with the thumb on the index (a claw); relaxed and weight_shift take their fingers from MakeHuman's "At
   attention" (callharvey3d, CC0; `relaxed+hands=mh_attention`).
+  The owner (2026-12-05) found relaxed still the same straight stance and chose "At ease" (mh_at_ease) with the arms
+  just hanging down: the creator's pose is now `mh_at_ease+arms=relaxed+hands=mh_attention` (CharacterView.restPose).
 - The e2e smoke test fails before and after this change: the character editor opens after "Start" and covers
   "Deploy" (Save it first).
 

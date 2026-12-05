@@ -48,16 +48,20 @@ const order = [...obj.values()].filter((o) => libIdx.has(o.name)).sort((a, b) =>
 // (`<pose>+hands=<other>`: the fingers (and thumbs) from another pose of the library: most of its poses share one
 // hand, curled 30-37 deg a joint with the thumb on the index, a claw in the creator; MakeHuman's "At attention"
 // (mh_attention) holds them nearly straight, the thumb in.)
+// (`+arms=<other>`: the arms, the clavicle down to the wrist, from another pose: the owner wanted "At ease"'s
+// stance with the arms just hanging down, not behind the back.)
+const ARM = /^(clavicle|clavicle_out|upperarm|upperarm_twist_\d+|lowerarm|lowerarm_twist_\d+|hand)_[lr]$/;
 const FINGER = /^(thumb|index|middle|ring|pinky)_\d+_[lr]$|^(index|middle|ring|pinky)_meta(carpal)?_[lr]$/;
 for (const spec of names) {
-  const [name, opt] = spec.split('+');
-  const handsFrom = opt?.startsWith('hands=') ? meta.entries.find((x) => (x.name ?? x.id) === opt.slice(6)) : null;
+  const [name, ...opts] = spec.split('+');
+  const from = (k) => { const o = opts.find((x) => x.startsWith(k + '=')); return o ? meta.entries.find((x) => (x.name ?? x.id) === o.slice(k.length + 1)) : null; };
+  const handsFrom = from('hands'), armsFrom = from('arms');
   const e = meta.entries.find((x) => (x.name ?? x.id) === name);
   if (!e) throw new Error(`no pose ${name}`);
   reset();
   const W = new Map();
   for (const o of order) {
-    const src = handsFrom && FINGER.test(o.name) ? handsFrom : e;
+    const src = handsFrom && FINGER.test(o.name) ? handsFrom : armsFrom && ARM.test(o.name) ? armsFrom : e;
     const b = libIdx.get(o.name), q = new THREE.Quaternion().fromArray(rot.subarray((src.start * NB + b) * 4, (src.start * NB + b) * 4 + 4));
     let p = o.parent; while (p && !W.has(p.name)) p = p.parent;
     W.set(o.name, p ? W.get(p.name).clone().multiply(q) : q);
